@@ -62,16 +62,27 @@ function oval(raw,loc) {
  return {overhead,nearby:Math.round(strongest),nearbyDistance,direction,angle,forecast:time(raw['Forecast Time']),observed:time(raw['Observation Time'])};
 }
 function ovalFresh(ov,now){return !!(ov&&fresh(ov.observed,now,100*M)&&Number.isFinite(ov.forecast)&&ov.forecast>=now-15*M&&ov.forecast<=now+120*M&&ov.forecast>=ov.observed-5*M);}
-function regional(raw,loc,now) {
- const data=raw?.data;
- if(!data||typeof data!=='object') return null;
- return Object.entries(data).map(([id,r])=>{
- if(!r||typeof r!=='object')return null;
- const lat=range(r['Geographic latitude'],-90,90),lon=range(r['Geographic longitude'],-180,360),v=number(r['R-index']),t=time(r.Time),lo=number(r['Limit value lower']),hi=number(r['Limit value higher']);
- if(lat===null||lon===null||v===null||v<0||lo===null||hi===null||lo<=0||hi<=lo||!fresh(t,now,30*M))return null;
+function stations(raw,loc) {
+ return Object.entries(raw?.data||{}).flatMap(([id,r])=>{
+ if(!r||typeof r!=='object')return [];
+ const lat=range(r['Geographic latitude'],-90,90),lon=range(r['Geographic longitude'],-180,360);
+ if(lat===null||lon===null)return [];
  const d=dist(loc.lat,loc.lon,lat,lon);
- return d<=450&&Math.abs(loc.lat-lat)<=3?{id,name:r.Station||id,d,t,v,lo,hi,level:v>=hi?'Sterk':v>=lo?'Actief':'Rustig'}:null;
- }).filter(Boolean).sort((a,b)=>a.d-b.d)[0]??null;
+ return d<=450&&Math.abs(loc.lat-lat)<=3?[{id,name:r.Station||id,d,t:time(r.Time),v:number(r['R-index']),lo:number(r['Limit value lower']),hi:number(r['Limit value higher'])}]:[];
+ }).sort((a,b)=>a.d-b.d);
+}
+function regional(raw,loc,now) {
+ return stations(raw,loc).filter(r=>r.v!==null&&r.v>=0&&r.lo>0&&r.hi>r.lo&&fresh(r.t,now,30*M)).map(r=>({...r,level:r.v>=r.hi?'Sterk':r.v>=r.lo?'Actief':'Rustig'}))[0]??null;
+}
+function rememberOval(history,raw,now){
+ const models=[...(history||[]),raw].filter(r=>r?.coordinates?.length&&fresh(time(r['Observation Time']),now,100*M)&&Number.isFinite(time(r['Forecast Time'])));
+ const unique=new Map(models.map(r=>[time(r['Forecast Time']),r]));
+ return [...unique.values()].sort((a,b)=>time(a['Forecast Time'])-time(b['Forecast Time'])).slice(-8);
+}
+function selectOval(history,loc,now){
+ const models=(history||[]).map(r=>oval(r,loc)).filter(r=>ovalFresh(r,now));
+ return {current:models.filter(r=>Math.abs(r.forecast-now)<=15*M).sort((a,b)=>Math.abs(a.forecast-now)-Math.abs(b.forecast-now))[0]??null,
+ next:models.filter(r=>r.forecast>now+5*M).sort((a,b)=>b.observed-a.observed||b.forecast-a.forecast)[0]??null};
 }
 // Low-precision solar altitude, sufficient for twilight categories.
 function sunAltitude(t,lat,lon) {
@@ -95,22 +106,24 @@ function viewing(cloud,sun,vis,precip) {
  return {score,label:score>=.7?'Goed':score>=.4?'Redelijk':score>=.15?'Beperkt':'Slecht',reason:'kijkomstandigheden'};
 }
 // A station detects magnetic disturbance, not visible aurora. Distance limits its use.
-function nowScore(ov,local,view,now){
+function nowScore(ov,local,view,now,loc){
  if(view.reason==='daglicht')return {score:1,title:'Te licht',note:'Wacht op de duisternis.',confidence:'Zonshoogte'};
- if(view.score===null)return {score:null,title:'Zicht onbekend',note:'Actuele lokale weergegevens ontbreken.',confidence:'Onvoldoende gegevens'};
  const usable=ovalFresh(ov,now)&&Math.abs(ov.forecast-now)<=15*M;
- const near=local&&local.d<=200?local:null;
- if(!usable&&!near)return {score:null,title:'Actuele activiteit onbekend',note:'Bekijk de verwachting voor het komende uur. Kijk zelf ook naar de hemel.',confidence:'Geen actuele lokale indicatie'};
+ const near=local&&local.d<=200&&(local.t===undefined||fresh(local.t,now,15*M))?local:null;
  const model=usable?Math.max(ov.overhead,ov.nearby)/100:null;
- const localSignal=near?(near.v>=near.hi?.8:near.v>=near.lo?.48:.12)*(1-.45*near.d/200):null;
- let signal=model===null?localSignal:localSignal===null?model:.7*model+.3*localSignal;
- const divergent=model!==null&&localSignal!==null&&Math.abs(model-localSignal)>.45;
- const cap=model===null?6:localSignal===null?7:divergent?6:9;
- const score=clamp(Math.round(1+8*signal*view.score),1,cap);
- return {score,title:view.score<.2?'Zoek een heldere plek':score>=7?'Kijk nu buiten':score>=5?'Kijk regelmatig':score>=3?'Houd het in de gaten':'Beperkte indicatie',note:divergent?'Het model en regionale meting verschillen. Kijk zelf naar de hemel.':view.score<.35?'Bewolking of zicht beperkt de waarneming.':'Lokale indicatie; ook bij lage activiteit kan plotseling aurora verschijnen.',confidence:divergent?'Signalen spreken elkaar tegen':model===null?'Regionale meting, geen zichtmelding':localSignal===null?'Modelindicatie':'Model en regionale meting'};
+ const strong=near&&near.v>=near.hi, active=near&&near.v>=near.lo;
+ const divergent=model!==null&&near&&((strong&&model<.25)||(!active&&model>.65));
+ const confidence=divergent?'Signalen spreken elkaar tegen':near&&usable?'Model en regionale meting':near?'Regionale meting, geen zichtmelding':usable?'Modelindicatie':'Geen actuele lokale indicatie';
+ if(view.score===null)return {score:null,title:strong?'Sterk signaal · controleer de hemel':'Zicht onbekend',note:strong?'Regionale verstoring is sterk. Kijk direct of er een heldere opening is.':'Actueel lokaal weer ontbreekt. Controleer zelf de hemel.',confidence};
+ if(strong&&view.score>=.28)return {score:view.score>=.7?8:view.score>=.45?7:6,title:'Ga nu kijken',note:(divergent?'Regionale meting sterk, model rustig. ':'Sterke regionale magnetische verstoring. ')+'Ook bij lage Kp: kijk met het oog als er heldere hemel is.',confidence};
+ if(!usable&&!near)return {score:null,title:'Activiteit onbekend',note:local&&local.v>=local.lo?'Een verder gelegen station is actief. Kijk even bij helder zicht; niet lokaal bevestigd.':loc?.lat>=65&&view.score>=.4?'Je bent in het hoge noorden. Kijk bij heldere hemel regelmatig zelf; live activiteit ontbreekt.':'Controleer de hemel en korte verwachting; live activiteit ontbreekt.',confidence};
+ const localSignal=near?(active?.55:.12):null;
+ const signal=model===null?localSignal:localSignal===null?model:Math.max(model,.7*model+.3*localSignal);
+ const score=clamp(Math.round(1+8*signal*view.score),1,model===null?6:near?9:7);
+ return {score,title:view.score<.2?'Zoek een heldere plek':score>=7?'Ga nu kijken':score>=5||active?'Kijk regelmatig':score>=3||loc?.lat>=65&&view.score>=.4?'Kijk even buiten':'Beperkte indicatie',note:divergent?'Model en regionale meting verschillen. Kijk zelf.':view.score<.35?'Bewolking of zicht beperkt de waarneming.':'Ook bij lage activiteit kan plotseling aurora verschijnen.',confidence};
 }
 function nextScore(ov,view,now){
- if(!ovalFresh(ov,now))return null;
+ if(!ovalFresh(ov,now)||ov.forecast<=now+5*M)return null;
  const signal=Math.max(ov.overhead,ov.nearby);
  return {signal,t:ov.forecast,score:view.score===null?null:clamp(Math.round(1+8*signal/100*view.score),1,8),label:signal>=55?'Sterke modelindicatie':signal>=25?'Verhoogde modelindicatie':signal>=8?'Lichte modelindicatie':'Lage modelindicatie'};
 }
@@ -128,9 +141,32 @@ function solarTrend(rows,now){
 function rx(raw,local,now){
  if(!local)return null;
  const r=raw?.data?.[local.id];if(!r)return null;
- const t=time(r.time),v=number(r.RX?.value),min=number(r.RXmin?.value??r.RXmin),max=number(r.RXmax?.value??r.RXmax);
- if(!fresh(t,now,75*M)||v===null||v<0)return null;
+ const t=time(r.time),v=range(r.RX?.value,0,100000),min=range(r.RXmin?.value??r.RXmin,0,100000),max=range(r.RXmax?.value??r.RXmax,0,100000);
+ if(!fresh(t,now,60*M)||min===null||max===null||min>max)return null;
  return {t,v,min,max,id:local.id,d:local.d,level:r.RX?.['activity level']??null};
+}
+function propagated(raw,now){
+ return records(raw).map(r=>({t:time(r.time_tag),arrival:time(r.propagated_time_tag),bz:range(r.bz,-300,300),by:range(r.by,-300,300),bt:range(r.bt,0,300),speed:range(r.speed,100,3000),density:range(r.density,0,1000)}))
+ .filter(r=>r.t!==null&&r.arrival!==null&&r.arrival>=r.t&&r.arrival<=r.t+2*H&&fresh(r.t,now,90*M)&&(r.bz!==null||r.speed!==null)).sort((a,b)=>a.t-b.t);
+}
+function solarDetails(rows,now){
+ const recent=[...new Map((rows||[]).filter(r=>fresh(r.t,now,30*M)).map(r=>[r.t,r])).values()].sort((a,b)=>a.t-b.t);
+ const mag=recent.filter(r=>r.bz!==null&&Number.isFinite(r.bz)).at(-1),wind=recent.filter(r=>Number.isFinite(r.speed)).at(-1);
+ const interval=recent.filter(r=>r.t>=now-20*M&&Number.isFinite(r.bz));
+ const trend=solarTrend(recent,now);
+ const avg=interval.length>=5&&interval.at(-1).t-interval[0].t>=10*M&&fresh(interval.at(-1).t,now,15*M)&&interval.every((r,i)=>!i||r.t-interval[i-1].t<=5*M)?interval.reduce((s,r)=>s+r.bz,0)/interval.length:null;
+ const p=recent.filter(r=>Number.isFinite(r.speed)&&Number.isFinite(r.density)).at(-1);
+ const arrival=mag&&fresh(mag.t,now,15*M)&&mag.arrival>now&&mag.arrival<=now+2*H?mag.arrival:null;
+ return {mag,wind,trend,avg,arrival,pressure:p?1.6726e-6*p.density*p.speed**2:null,density:p?.density??null};
+}
+function hp30(raw,now){
+ if(!Array.isArray(raw?.datetime)||!Array.isArray(raw?.Hp30))return [];
+ return raw.datetime.map((v,i)=>({t:time(v),hp:range(raw.Hp30[i],0,30),status:String(raw.status?.[i]??'')})).filter(r=>r.t!==null&&r.hp!==null&&r.t+30*M<=now&&fresh(r.t,now,3*H)).sort((a,b)=>a.t-b.t);
+}
+function nightKey(t,tz){
+ const parts=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(t);
+ const f=Object.fromEntries(parts.map(p=>[p.type,p.value]));
+ return new Date(Date.UTC(+f.year,+f.month-1,+f.day-(+f.hour<12?1:0))).toISOString().slice(0,10);
 }
 // Low precision astronomical moon position, for orientation only.
 function moon(t,lat,lon){
@@ -155,6 +191,6 @@ function dailyOutlook(raw) {
  if(!m)return [];const t=Date.parse(m[1]+' '+m[2]+' '+m[3]+' UTC'),k=range(m[4],0,9);return Number.isFinite(t)&&k!==null?[{t,kp:k}]:[];
  });
 }
-const api={H,M,number,range,time,fresh,kp,solar,dist,bearing,elevation,compactOval,oval,ovalFresh,regional,sunAltitude,weather,viewing,nowScore,nextScore,mergeSolar,solarTrend,rx,moon,bestWindow,dailyOutlook};
+const api={H,M,number,range,time,fresh,kp,solar,dist,bearing,elevation,compactOval,oval,ovalFresh,regional,stations,rememberOval,selectOval,sunAltitude,weather,viewing,nowScore,nextScore,mergeSolar,solarTrend,solarDetails,propagated,hp30,nightKey,rx,moon,bestWindow,dailyOutlook};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AuraCore=api;
 })(globalThis);

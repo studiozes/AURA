@@ -16,10 +16,10 @@ test('future model cannot masquerade as current activity; distant station does n
  assert.ok(C.nextScore(ov,view,now).score>=8);
  assert.equal(C.nextScore({...ov,observed:now-4*C.H},view,now),null);
 });
-test('strong regional disturbance does not erase quiet model',()=>{
+test('strong nearby regional disturbance triggers immediate viewing despite quiet model',()=>{
  const ov={observed:now,forecast:now,overhead:0,nearby:0};
  const a=C.nowScore(ov,{d:50,v:100,hi:40,lo:20},C.viewing(0,-25,10000,0),now);
- assert.ok(a.score<=4);assert.match(a.confidence,/tegen/);
+ assert.ok(a.score>=7);assert.equal(a.title,'Ga nu kijken');assert.match(a.confidence,/tegen/);
 });
 test('trend needs temporal continuity, not repeated polling',()=>{
  const rows=[{t:now-16*C.M,bz:-3},{t:now-8*C.M,bz:-4},{t:now,bz:-5}];
@@ -30,4 +30,40 @@ test('trend needs temporal continuity, not repeated polling',()=>{
 test('moon bounded; elevation falls with distance',()=>{
  const m=C.moon(now,loc.lat,loc.lon);assert.ok(m.alt>=-90&&m.alt<=90&&m.pct>=0&&m.pct<=100);
  assert.ok(C.elevation(100)>C.elevation(700));assert.ok(C.elevation(1000)<C.elevation(700));
+});
+
+test('regional strength cannot override daylight, thick cloud or old measurement',()=>{
+ const st={d:50,v:100,hi:40,lo:20,t:now};
+ assert.equal(C.nowScore(null,st,C.viewing(0,5,10000,0),now).title,'Te licht');
+ assert.notEqual(C.nowScore(null,st,C.viewing(100,-30,10000,0),now).title,'Ga nu kijken');
+ assert.equal(C.nowScore(null,{...st,t:now-20*C.M},C.viewing(0,-30,10000,0),now).score,null);
+ assert.match(C.nowScore(null,st,C.viewing(null,-30,null,null),now).title,/Sterk signaal/);
+});
+test('retained model supplies current time separately from newer future model',()=>{
+ const grid=(obs,target,v)=>({'Observation Time':new Date(obs).toISOString(),'Forecast Time':new Date(target).toISOString(),coordinates:[[19,70,v]]});
+ const earlier=grid(now-40*C.M,now,80),later=grid(now-5*C.M,now+35*C.M,20);
+ const a=C.selectOval(C.rememberOval([earlier],later,now),loc,now);
+ assert.equal(a.current.overhead,80);assert.equal(a.next.overhead,20);
+ assert.equal(C.selectOval([earlier],loc,now+40*C.M).current,null);
+});
+test('propagated data freshness, nullable values and pressure',()=>{
+ const rows=[['time_tag','speed','density','temperature','bx','by','bz','bt','vx','vy','vz','propagated_time_tag']];
+ for(let i=0;i<20;i++)rows.push([new Date(now-(20-i)*C.M).toISOString(),500,5,0,0,1,-5,6,null,null,null,new Date(now+(20+i)*C.M).toISOString()]);
+ rows.push([new Date(now).toISOString(),-999,-999,0,0,0,-999,0,0,0,0,new Date(now+40*C.M).toISOString()]);
+ const r=C.propagated(rows,now),d=C.solarDetails(r,now);
+ assert.equal(r.length,20);assert.equal(d.avg,-5);assert.equal(d.trend.label,'Aanhoudend zuid');assert.ok(Math.abs(d.pressure-2.09075)<.00001);
+ assert.equal(d.arrival,now+39*C.M);assert.equal(C.solarDetails(r,now+2*C.H).mag,undefined);
+});
+test('Hp30 uses completed half hours, excludes missing values and allows above 9',()=>{
+ const r=C.hp30({datetime:[new Date(now-C.H).toISOString(),new Date(now-30*C.M).toISOString(),new Date(now).toISOString()],Hp30:[-1,10.33,4],status:['pre','pre','pre']},now);
+ assert.equal(r.length,1);assert.equal(r[0].hp,10.33);
+});
+test('RX valid interval survives missing observed value and uses station distance',()=>{
+ const raw={data:{KIL:{time:new Date(now-10*C.M).toISOString(),RX:{value:null},RXmin:{value:40},RXmax:{value:170}}}};
+ const r=C.rx(raw,{id:'KIL',d:300},now);
+ assert.equal(r.v,null);assert.equal(r.max,170);assert.equal(C.rx(raw,{id:'KIL',d:300},now+2*C.H),null);
+});
+test('night boundary follows local time and not UTC noon',()=>{
+ assert.equal(C.nightKey(Date.parse('2027-01-21T11:30Z'),'Europe/Oslo'),'2027-01-21');
+ assert.equal(C.nightKey(Date.parse('2027-01-21T10:30Z'),'Europe/Oslo'),'2027-01-20');
 });
