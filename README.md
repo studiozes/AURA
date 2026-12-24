@@ -1,28 +1,25 @@
 # AURA
 
-Een zelfstandige noorderlichtmonitor voor Noord-Europa. AURA is gebouwd als statische webapp in de stijl van NORD, zonder account, framework, sleutel of eigen backend. Open AURA op een HTTPS-host (bijvoorbeeld GitHub Pages) en voeg de website desgewenst aan het beginscherm toe.
+Zelfstandige noorderlichtmonitor voor Noord-Europa, passend bij NORD. Statische PWA, zonder account, framework, API-sleutel of eigen backend. Open https://aura.studiozes.nl (mits DNS en HTTPS gereed) op iPhone/Safari en voeg toe aan beginscherm.
 
-## Gebruik
+## Ontwerp
 
-- Kies een plaats of geef eenmalig GPS-toestemming. GPS-coördinaten worden niet opgeslagen; Open-Meteo ontvangt ze om het weer op te halen.
-- **Nu:** de kijkindex (1–10) combineert de nabije NOAA OVATION-modelindicatie en, indien lokaal beschikbaar, de FMI R-index met het actuele verwachte zicht en de berekende zonshoogte.
-- **Komende 24 uur:** kijkomstandigheden per twee uur (op basis van uurlijkse weerdata), inclusief beste aaneengesloten venster. Een helder tijdvak betekent niet dat er aurora is.
-- **Komende dagen:** lokaal zicht en beschikbare globale 3-uurs-Kp-verwachting naast elkaar. Een 27-daagse NOAA-trend staat apart.
-- Uitklapbaar: bronstatus, meetgegevens, webcams en specialistische monitors.
-
-De index is een **heuristiek**, niet gekalibreerd op gemeten waarnemingen of een percentage. De OVATION-waarde in de omgeving wordt afstandsgewogen tot 450 km, niet als letterlijke zichtkans gebruikt. FMI is een regionaal magneetveldmeetsignaal, geen onafhankelijke waarschijnlijkheid; de sterkste van beide signalen wordt gebruikt, niet opgeteld. De index kan daardoor conservatief of juist te optimistisch zijn. Zonshoogte, bewolking, neerslag en meteorologisch zicht maken de observatie-inschatting lokaal. Geen numerieke score bij ontbrekende essentiële data; overdag wordt de kijkindex 1. Kp en upstream-zonnewind zijn context, geen vermenigvuldigingsfactor. Geen voorspelling van exact aanvangstijdstip. L1-reistijd is een grove indicatie, geen waarschuwing.
+- **Nu:** recente regionale FMI R-index (binnen 200 km voor index; tot 450 km uitsluitend context) en eventueel OVATION rond de huidige tijd. Geen gelijkstelling van model, magneetveld en oogwaarneming.
+- **Komend uur:** OVATION-waarde op de aangegeven voorspeltijd, gecombineerd met weer en zonshoogte rond die tijd. Lokale indicatie; niet zien is mogelijk. Richting gebruikt bolgeometrie en een aangenomen hoogte van 110 km; indicatief, niet gegarandeerd.
+- **Vandaag/nacht:** beste aaneengesloten donkere, heldere periode; tik op uren voor details. Kp is alleen context. Nachtgroepering loopt vanaf lokale middag. Optionele ECMWF IFS-modelvergelijking via Open-Meteo is een indicatie van modelverschillen, geen statistische zekerheid.
+- **Komende nachten:** maximaal vijf nachten met lokaal zicht en beschikbare globale 3-uurs-Kp-waarden tijdens duisternis. Losse 27-daagse Kp en 45-daagse Ap-trend; nooit een lokale kans.
+- **Verdieping:** actuele Bz, Bt, snelheid, gemeten Bz-trend (minimaal drie verschillende metingen over minstens tien minuten, zonder grote gaten), FMI RX-verwachting en bandbreedte waar beschikbaar, globale Kp, wolkenlagen, zicht, neerslag, zon, indicatieve maanpositie. Links naar webcams, actuele waarschuwingen en monitors.
+- **Offline:** cache-first applicatieschil, compacte regionale OVATION-grid en laatst opgehaalde data in lokale opslag. Exacte GPS en GPS-weer niet opgeslagen. Weer voor vaste plaatsen is maximaal 3 uur bruikbaar voor huidige indices, maximaal 24 uur voor planning. Geen verse score wanneer de benodigde activiteit of weerdata verouderd is. Download routeweer vrijwillig vooraf. Bij zwak netwerk, databesparing of time-out worden zware modeldownloads gepauzeerd; expliciete knop voor eenmalige download. Kleine feeds eerst, beperkte frequenties, backoff bij fouten en geen achtergrondpolling als pagina niet zichtbaar. Offline is geen live voorspelling; iOS kan opslag wissen.
 
 ## Bronnen
 
-- [NOAA SWPC](https://www.swpc.noaa.gov/): OVATION, Kp, moderne Kp-voorspelling, actuele zonnewind- en Bz-samenvattingen, 27-daagse outlook.
-- [FMI Space Weather](https://space.fmi.fi/): R-index, CC BY 4.0; dichtstbijzijnde recente station binnen 450 km en maximaal 3 graden breedtegraadverschil.
-- [Open-Meteo](https://open-meteo.com/): uurlijkse bewolking (totaal, laag, midden, hoog), zicht en neerslag. Weerdata © Open-Meteo, CC BY 4.0.
-- Externe specialistische links: Noorderlichtjagers, NOSWE, FMI regionale prognose, GFZ Hp30/Hp60 en Aurorasaurus. Dit zijn links, geen geïntegreerde databronnen.
+- [NOAA SWPC](https://www.swpc.noaa.gov/): OVATION (30–90 minuten vooruit; bij ontbrekende zonnewind mogelijk zonder vooruitblik), Kp, 3-uursverwachting, compacte zonnewind-samenvattingen, 27-daagse outlook en 45-daagse Ap-outlook. [OVATION](https://www.swpc.noaa.gov/products/aurora-30-minute-forecast).
+- [FMI Space Weather](https://space.fmi.fi/): R-index en RX, CC BY 4.0; regionale magnetische verstoringen, geen onafhankelijke zichtkans.
+- [Open-Meteo](https://open-meteo.com/): uurweer (wolkenlagen, zicht, neerslag) en optionele ECMWF IFS-modelvergelijking. Weerdata © Open-Meteo, CC BY 4.0. De basismodelkeuze is automatisch en kan dezelfde modelketen bevatten.
+- Referentielinks (geen geïntegreerde feeds): [Noorderlichtjagers](https://www.noorderlichtjagers.nl/monitor/), NOSWE, GFZ Hp30/Hp60, NOAA waarschuwingen, FMI, Aurorasaurus.
 
-API's kunnen tijdelijk niet beschikbaar zijn of browser-CORS beperken. Requests zijn onafhankelijk, worden afgebroken na 18 seconden en alleen actuele gegevens worden gebruikt voor scores. De status vermeldt het ophalen én indien mogelijk het meettijdstip. De service worker bewaart uitsluitend de applicatieschil; geen verouderde metingen als live data. De kaart is bewust weggelaten ten gunste van focus. GPS-tijdzone volgt de ingestelde tijdzone van het apparaat; de vaste plaatsen gebruiken de tijdzone van de locatie.
+## Beperkingen en tests
 
-## Techniek
+De kijkindex 1–10 is een transparante, conservatieve beslisheuristiek (geen statistisch gekalibreerde kans). Afstand beperkt invloed van FMI. Tegenstrijdige signalen verlagen de index; de hoogste waarde wordt niet klakkeloos overgenomen. Wolken en duisternis kunnen de index beperken. De metingen zeggen niets over de exacte aanvang. Het model kan sterke lokale aurora missen; de maan wordt niet als uitsluitingsfactor gebruikt. Kijk zelf ook naar de hemel. Vermijd onveilige stops of verplaatsingen uitsluitend op basis van AURA.
 
-`index.html`, `style.css`, `app.js`, `core.js` (zuivere berekening), `sw.js`, PWA-manifest. Geen buildstap. Test lokaal met `node --test core.test.js` en bijvoorbeeld `python3 -m http.server 8000`. Browser-API's worden op HTTPS of localhost ondersteund.
-
-De initiële index moet tijdens echte waarnemingen nog gevalideerd worden. Geen verkeers-, veiligheids- of reisbeslissingen uitsluitend op AURA baseren.
+Geen buildstap. Test: `node --test core.test.js`, lokaal serveren met `python3 -m http.server 8000`. Productie vereist HTTPS voor GPS en service worker. Live API's kunnen onbereikbaar zijn of browser-CORS beperken; bronstatus toont de gebruikte meet- en ophaaltijden. Index moet nog in praktijk worden gevalideerd. GPS gebruikt de tijdzone van het apparaat, vaste plaatsen die van de plaats.
