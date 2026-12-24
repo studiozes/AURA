@@ -17,13 +17,13 @@ const feeds={
  outlook45:{name:'NOAA · 45 dagen (Ap)',url:noaa+'json/45-day-forecast.json',interval:12*C.H},
  outlook:{name:'NOAA · 27 dagen',url:noaa+'text/27-day-outlook.txt',interval:6*C.H,text:true}
 };
-const data={},meta={},weatherCache={};let ovalCache={},location=places[0],weatherData=null,weatherMeta={},generation=0,refreshing=false,gpsLoc=null,weatherController=null,storageOK=true,slowUntil=0,packing=false,packNote='',compareData=null,compareLoading=false,compareNote='',solarHistory={mag:[],wind:[]},ovalHistory=[],observations=[];
+const data={},meta={},weatherCache={},ensembleCache={};let ovalCache={},location=places[0],weatherData=null,weatherMeta={},generation=0,refreshing=false,gpsLoc=null,weatherController=null,storageOK=true,slowUntil=0,packing=false,packNote='',compareData=null,compareLoading=false,compareNote='',solarHistory={mag:[],wind:[]},ovalHistory=[],observations=[],regionalHistory=[],ensembleData=null,ensembleMeta={},ensembleController=null,watching=false,watchPermission='visual',lastAlert=null,lastSnapshot=null,snapshots=[];
 function pref(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch{storageOK=false;}}
-function hydrate(){try{const saved=JSON.parse(pref('aura-data-v3')||pref('aura-data-v2')||'{}');Object.assign(data,saved.data||{});Object.assign(meta,saved.meta||{});Object.assign(weatherCache,saved.weather||{});solarHistory=saved.solarHistory||solarHistory;ovalHistory=C.rememberOval(saved.ovalHistory,data.oval,Date.now());observations=saved.observations||[];for(const m of Object.values(meta))m.state='stored';}catch{storageOK=false;}}
-function persist(){try{const clean=Object.fromEntries(Object.entries(meta).filter(([,m])=>m.fetched).map(([k,m])=>[k,{fetched:m.fetched}]));localStorage.setItem('aura-data-v3',JSON.stringify({data,meta:clean,weather:weatherCache,solarHistory,ovalHistory,observations}));localStorage.removeItem('aura-data-v2');storageOK=true;}catch{storageOK=false;}}
+function hydrate(){try{const saved=JSON.parse(pref('aura-data-v4')||pref('aura-data-v3')||pref('aura-data-v2')||'{}');Object.assign(data,saved.data||{});Object.assign(meta,saved.meta||{});Object.assign(weatherCache,saved.weather||{});solarHistory=saved.solarHistory||solarHistory;ovalHistory=C.rememberOval(saved.ovalHistory,data.oval,Date.now());observations=saved.observations||[];regionalHistory=C.mergeRegional(saved.regionalHistory,data.regional,Date.now());Object.assign(ensembleCache,saved.ensembleCache||{});snapshots=saved.snapshots||[];for(const m of Object.values(meta))m.state='stored';}catch{storageOK=false;}}
+function persist(){try{const clean=Object.fromEntries(Object.entries(meta).filter(([,m])=>m.fetched).map(([k,m])=>[k,{fetched:m.fetched}]));localStorage.setItem('aura-data-v4',JSON.stringify({data,meta:clean,weather:weatherCache,solarHistory,ovalHistory,observations,regionalHistory,ensembleCache,snapshots}));localStorage.removeItem('aura-data-v3');localStorage.removeItem('aura-data-v2');storageOK=true;}catch{storageOK=false;}}
 function placeKey(p){return p===gpsLoc?null:places.indexOf(p)>=0?String(places.indexOf(p)):null;}
 function reduced(){const c=navigator.connection;return $('lowData').checked||c?.saveData||['slow-2g','2g'].includes(c?.effectiveType)||Date.now()<slowUntil;}
-function loadLocal(){const id=placeKey(location),old=id!==null?weatherCache[id]:null;weatherData=old?.rows??null;weatherMeta=old?{fetched:old.fetched,state:'stored'}:{};}
+function loadLocal(){const id=placeKey(location),old=id!==null?weatherCache[id]:null;weatherData=old?.rows??null;weatherMeta=old?{fetched:old.fetched,state:'stored'}:{};const e=id!==null?ensembleCache[id]:null;ensembleData=e?.rows??null;ensembleMeta=e?{fetched:e.fetched,state:'stored'}:{};}
 function fmt(t,options={hour:'2-digit',minute:'2-digit',hourCycle:'h23'}){if(!Number.isFinite(t))return '–';try{return new Intl.DateTimeFormat('nl-NL',{timeZone:location.tz||'UTC',...options}).format(t);}catch{return new Intl.DateTimeFormat('nl-NL',{timeZone:'UTC',...options}).format(t);}}
 function stamp(t){return fmt(t,{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});}
 function age(t){return Number.isFinite(t)?Math.max(0,Math.round((Date.now()-t)/C.M))+' min geleden':'tijd onbekend';}
@@ -39,7 +39,7 @@ function sourceTime(key,now){
  if(key==='kp')return C.kp(raw).at(-1)?.t;
  if(key==='forecast')return C.kp(raw).filter(r=>r.kind!=='predicted'&&r.t<=now+3*C.H).at(-1)?.t;
  if(key==='mag'||key==='wind')return C.solar(raw,key).at(-1)?.t;
- if(key==='regional'){return C.regional(raw,location,now)?.t;}
+ if(key==='regional'){return C.regionalNetwork(raw,regionalHistory,location,now).stations[0]?.t;}
  if(key==='rx')return C.stations(data.regional,location).map(x=>C.rx(raw,x,now)).find(Boolean)?.t;
  if(key==='outlook45')return C.time(raw?.issued);
  return null;
@@ -67,6 +67,7 @@ async function fetchFeed(key,force=false,allowHeavy=false){
  meta[key]={...m,attempt:now,state:'loading'};
  try{let d=await request(typeof f.url==='function'?f.url():f.url,f.text);if(!valid(key,d))throw Error('Onverwacht gegevensformaat');
  if(key==='oval'){d=C.compactOval(d);if(!d)throw Error('Modelgebied ontbreekt');ovalHistory=C.rememberOval(ovalHistory,d,Date.now());}
+ if(key==='regional')regionalHistory=C.mergeRegional(regionalHistory,d,Date.now());
  if(key==='mag'||key==='wind')solarHistory[key]=C.mergeSolar(solarHistory[key],d,key,Date.now());
  data[key]=d;meta[key]={attempt:now,fetched:Date.now(),state:'ok',failures:0};persist();}
  catch(e){if(e.name==='AbortError')slowUntil=Date.now()+15*C.M;meta[key]={...meta[key],state:'error',failures:(m.failures??0)+1,error:e.message};}
@@ -82,6 +83,22 @@ async function fetchWeather(force){
  if(key!==null){weatherCache[key]={rows,fetched:weatherMeta.fetched};persist();}}
  catch(e){if(gen===generation){if(e.name==='AbortError')slowUntil=Date.now()+15*C.M;weatherMeta={...weatherMeta,state:'error',failures:(m.failures??0)+1,error:e.message};}}
 }
+// A single modest-size global ensemble. Only current place, every six hours, never auto-fetch with data saving.
+async function fetchEnsemble(force=false){
+ const gen=generation,m=ensembleMeta,now=Date.now(),key=placeKey(location);
+ if(!navigator.onLine||m.state==='loading'||(!force&&(reduced()||now-(m.fetched??0)<6*C.H||now-(m.attempt??0)<(m.state==='error'?60*C.M:6*C.H))))return;
+ ensembleController?.abort();const ctrl=new AbortController();ensembleController=ctrl;
+ ensembleMeta={...m,attempt:now,state:'loading'};render();
+ try{
+  const p=new URLSearchParams({latitude:String(location.lat),longitude:String(location.lon),hourly:'cloud_cover',models:'dwd_icon_global_eps',forecast_days:'2',timezone:'GMT'});
+  const rows=C.ensemble(await request('https://ensemble-api.open-meteo.com/v1/ensemble?'+p,false,ctrl));
+  if(!rows.length)throw Error('Geen bruikbare scenario’s');
+  if(gen!==generation)return;
+  ensembleData=rows;ensembleMeta={attempt:now,fetched:Date.now(),state:'ok'};
+  if(key!==null){ensembleCache[key]={rows,fetched:ensembleMeta.fetched};persist();}
+ }catch(e){if(gen===generation){ensembleMeta={...ensembleMeta,state:'error',error:e.message};if(e.name==='AbortError')slowUntil=Date.now()+15*C.M;}}
+ finally{if(gen===generation)render();}
+}
 async function refresh(force=false){
  if(refreshing||!navigator.onLine)return;refreshing=true;$('refresh').disabled=true;render();
  // Small essential feeds first; heavy OVATION only after the priority feeds.
@@ -89,7 +106,7 @@ async function refresh(force=false){
  await Promise.allSettled([run('propagated'),run('regional'),fetchWeather(force).then(render)]);
  const solar=C.solarDetails(C.propagated(data.propagated,Date.now()),Date.now());
  if(!solar.mag||!solar.wind)await Promise.allSettled([!solar.mag?run('mag'):null,!solar.wind?run('wind'):null]);
- if(navigator.onLine&&!document.hidden)await Promise.allSettled([run('rx'),run('kp'),run('hp30'),run('forecast'),run('outlook'),run('outlook45'),run('oval')]);
+ if(navigator.onLine&&!document.hidden)await Promise.allSettled([run('rx'),run('kp'),run('hp30'),run('forecast'),run('outlook'),run('outlook45'),run('oval'),fetchEnsemble(false)]);
  refreshing=false;$('refresh').disabled=false;render();
 }
 async function packRoute(){
@@ -106,17 +123,18 @@ async function compareWeather(){
  finally{compareLoading=false;render();}
 }
 function choose(next){
- if(!next)return;location=next;generation++;compareData=null;compareNote='';weatherController?.abort();loadLocal();
- set('locmeta',num(location.lat,2)+'° N · '+num(location.lon,2)+'° O · '+location.tz.split('/').at(-1));render();fetchWeather(false).then(render);
+ if(!next)return;location=next;generation++;compareData=null;compareNote='';weatherController?.abort();ensembleController?.abort();lastAlert=null;loadLocal();
+ set('locmeta',num(location.lat,2)+'° N · '+num(location.lon,2)+'° O · '+location.tz.split('/').at(-1));render();fetchWeather(false).then(render);fetchEnsemble(false);
 }
 function getRows(now, weatherFresh, forecastFresh){
  const first=Math.floor(now/C.H)*C.H;
  const map=new Map((weatherFresh?weatherData:[]).map(r=>[r.t,r]));
+ const ensembleMap=new Map((C.fresh(ensembleMeta.fetched,now,12*C.H)?ensembleData||[]:[]).map(r=>[r.t,r]));
  const kps=forecastFresh?C.kp(data.forecast):[];
  return Array.from({length:120},(_,i)=>{
  const t=first+i*C.H,w=map.get(t),sun=C.sunAltitude(t+C.H/2,location.lat,location.lon), view=C.viewing(w?.cloud??null,sun,w?.vis??null,w?.precip??null);
  const k=kps.findLast(r=>r.t<=t&&t-r.t<3*C.H);
- return {t,w,sun,view,k};
+ return {t,w,sun,view,k,ensemble:ensembleMap.get(t)};
  });
 }
 function render(){
@@ -130,39 +148,56 @@ function render(){
  const models=ovalCache.models.filter(r=>C.ovalFresh(r,now));
  const current=models.filter(r=>Math.abs(r.forecast-now)<=15*C.M).sort((a,b)=>Math.abs(a.forecast-now)-Math.abs(b.forecast-now))[0]??null;
  const ov=models.filter(r=>r.forecast>now+5*C.M).sort((a,b)=>b.observed-a.observed||b.forecast-a.forecast)[0]??null;
- const ovFresh=!!ov,local=C.regional(data.regional,location,now),rx=C.stations(data.regional,location).map(x=>C.rx(data.rx,x,now)).find(Boolean);
+ const network=C.regionalNetwork(data.regional,regionalHistory,location,now),ovFresh=!!ov,local=network.local||network.stations[0]||null,rx=C.stations(data.regional,location).map(x=>C.rx(data.rx,x,now)).find(Boolean);
  const kp=C.kp(data.kp).filter(r=>r.t<=now+10*C.M&&C.fresh(r.t,now,6*C.H)).at(-1),hp=C.hp30(data.hp30,now).at(-1);
  const latestMag=C.solar(data.mag,'mag').at(-1),latestWind=C.solar(data.wind,'wind').at(-1);
  const solar=C.solarDetails(C.propagated(data.propagated,now),now);
  const mag=solar.mag||(C.fresh(latestMag?.t,now,25*C.M)?latestMag:null),wind=solar.wind||(C.fresh(latestWind?.t,now,25*C.M)?latestWind:null),trend=solar.trend||C.solarTrend(solarHistory.mag,now);
- const assessment=C.nowScore(current,local,view,now,location),s=assessment.score;
- document.querySelector('.hero').dataset.action=assessment.title==='Ga nu kijken'?'now':'normal';set('headline',assessment.title);set('advice',assessment.note);set('confidence',assessment.confidence);set('score',s??'–');
+ const assessment=C.assess(current,network,view,now,location),s=assessment.score;
+ document.querySelector('.hero').dataset.action=assessment.title==='Ga nu kijken'?'now':'normal';set('headline',assessment.title);set('advice',assessment.note);set('confidence',assessment.confidence+(hour.ensemble&&view.reason!=='daglicht'&&hour.ensemble.clear/hour.ensemble.n>=.25&&hour.ensemble.clear/hour.ensemble.n<.75?' · wolken onzeker':''));set('score',s??'–');
  $('ring').style.setProperty('--angle',36*(s??0)+'deg');$('ring').style.setProperty('--ring',s>=6?'var(--green)':s>=4?'var(--amber)':'var(--poor)');
  const tw=ovFresh&&weatherFresh?weatherData.find(r=>r.t===Math.floor(ov.forecast/C.H)*C.H):null;
  const tv=ovFresh?C.viewing(tw?.cloud??null,C.sunAltitude(ov.forecast,location.lat,location.lon),tw?.vis??null,tw?.precip??null):{score:null};
- const next=C.nextScore(ov,tv,now);
+ const next=C.nextScore(ov,tv,now);const watch=C.watchSignal(assessment,network,view,next,solar,now);
  set('nextTitle',next?next.label:'Model niet actueel');
  set('nextScore',next?.score??'–');
  const direction=ovFresh&&ov.nearbyDistance>70&&ov.angle>=3?['N','NO','O','ZO','Z','ZW','W','NW'][Math.round(ov.direction/45)%8]:null;
  set('nextNote',next?fmt(next.t)+' lokaal · '+(tv.label||'zicht onbekend')+(direction?' · indicatief richting '+direction:'')+'. Geen waarneming.':rx?'FMI geeft een regionale verwachting van de magnetische variatie; lokaal ovaal ontbreekt.':'Wacht op nieuwe modeldata; geen actuele voorspelling.');
  const signal=current?Math.max(current.overhead,current.nearby):null;
- set('activity',local&&local.d<=200?local.level:signal!==null?(signal>=55?'Sterk':signal>=25?'Verhoogd':signal>=8?'Licht':'Laag'):local?'Regio '+local.level.toLowerCase():'–');
- set('activityNote',local&&local.d<=200?'FMI · '+Math.round(local.d)+' km · '+age(local.t):current?'Model · '+fmt(current.forecast):local?'FMI · '+Math.round(local.d)+' km verderop':hp?'Hp30 '+num(hp.hp,1)+' · globaal':kp?'Kp '+num(kp.kp,1)+' · globaal':'Geen actuele bron');
+ const currDirection=current&&signal>=8&&current.nearbyDistance>70&&current.angle>=3?['N','NO','O','ZO','Z','ZW','W','NW'][Math.round(current.direction/45)%8]:null;
+ set('eyeHint',view.reason==='daglicht'?'':network.local?.level==='Sterk'&&view.score>=.28?'Oogwaarneming mogelijk bij heldere hemel.':signal!==null&&signal>=8&&view.score>=.28?'Een camera kan ook zwakker licht zichtbaar maken.':'Geen optische bevestiging.');
+ set('lookDirection',currDirection?'Model: kijk richting '+currDirection+' · circa '+num(current.angle)+'° boven horizon':current&&current.overhead>=25?'Model: kijk ook boven je.':'');
+ set('activity',network.local?network.local.level:network.strong?'Regio sterk':network.active?'Regio actief':signal!==null?(signal>=55?'Sterk':signal>=25?'Verhoogd':signal>=8?'Licht':'Laag'):local?'Regio rustig':'–');
+ set('activityNote',network.stations.length?network.stations.length+' station(s) · '+network.active+' actief · '+(network.local?num(network.local.d)+' km':num(network.stations[0].d)+' km verderop'):current?'Model · '+fmt(current.forecast):hp?'Hp30 '+num(hp.hp,1)+' · globaal':kp?'Kp '+num(kp.kp,1)+' · globaal':'Geen actuele bron');
  set('cloud',view.label);set('cloudNote',w?.cloud!=null?num(w.cloud)+'% wolken'+(w.low!=null?' · laag '+num(w.low)+'%':''):'Geen actueel weer');
- set('trend',trend?trend.label:mag?(mag.bz<0?'Zuidwaarts':mag.bz>0?'Noordwaarts':'Neutraal'):'–');
- set('trendNote',(mag?'Bz '+num(mag.bz,1)+' nT':'Bz –')+(wind?' · '+num(wind.speed)+' km/s':''));
+ set('trend',network.increase?'Stijgend':network.rising?'Lokaal wisselend':trend?trend.label:mag?(mag.bz<0?'Zuidwaarts':mag.bz>0?'Noordwaarts':'Neutraal'):'–');
+ set('trendNote',(network.increase?network.rising+' stijgende FMI-station(s) · ':'')+(mag?'Bz '+num(mag.bz,1)+' nT':'Bz –')+(wind?' · '+num(wind.speed)+' km/s':''));
+ const ensembleHint=C.ensembleLabel(hour.ensemble);
+ set('ensembleNow',ensembleHint?hour.ensemble.clear+' van '+hour.ensemble.n+' scenario’s ≤35% wolken':'Geen actuele wolkenscenario’s');
+ set('watchTitle',watching?watch.title:'Noorderlichtwacht');set('watchNote',watching?watch.note:'Ontvang signalen zolang AURA open is.');set('watchState',watching?(navigator.onLine?(watchPermission==='granted'?'Actief · alleen zolang AURA open is':'Actief · visueel, alleen zolang AURA open is'):'Actief · offline, geen meldingen'):'Uit');
+ $('watchToggle').textContent=watching?'Stop kijkwacht':'Start kijkwacht';$('watchToggle').setAttribute('aria-pressed',String(watching));
+ $('watchCard').dataset.tier=String(watch.tier);
+ const sample={version:4,t:now,place:location===gpsLoc?'GPS (coördinaten niet bewaard)':location.name,score:Number.isFinite(s)?s:null,tier:watch.tier,advice:assessment.title,sun:Math.round(nowSun*10)/10,cloud:w?.cloud??null,low:w?.low??null,visibility:w?.vis??null,model:current?{t:current.forecast,observed:current.observed,overhead:current.overhead,nearby:current.nearby}:null,weatherFetched:weatherMeta.fetched??null,stations:network.stations.map(r=>({id:r.id,t:r.t,d:Math.round(r.d),v:r.v,lo:r.lo,hi:r.hi,rising:r.rising})),ensemble:hour.ensemble??null,bz:mag?.bz??null};
+ lastSnapshot=sample;
+ if(watching&&navigator.onLine&&!document.hidden)handleWatch(watch,sample,now);
  const tonight=C.nightKey(now,location.tz);const remaining=next24.filter(r=>C.nightKey(r.t,location.tz)===tonight);const following=next24.filter(r=>C.nightKey(r.t,location.tz)!==tonight);const window=C.bestWindow(remaining)||C.bestWindow(following);
  set('window',window?fmt(Math.max(now,window.start))+' – '+fmt(window.end):'Geen duidelijk venster');
- set('windowBadge',window?window.mean>=.7?'Goed zicht':'Redelijk zicht':'–');
+ const windowCert=C.windowConfidence(window,next24),alternate=C.alternativeWindow(remaining)||C.alternativeWindow(following);
+ set('windowBadge',window?windowCert?windowCert.label:window.mean>=.7?'Goed zicht':'Redelijk zicht':'–');
+ set('alternate',alternate?'Mogelijke opklaring rond '+stamp(alternate.t)+' · '+alternate.ensemble.clear+' / '+alternate.ensemble.n+' heldere scenario’s; hoofdmodel bewolkt.':'');
  set('windowNote',window?(C.nightKey(window.start,location.tz)===tonight?'Deze nacht':'Volgende nacht')+' · '+fmt(window.start,{weekday:'long',day:'numeric',month:'short'})+' · '+Math.round((window.end-Math.max(window.start,now))/C.M/60*10)/10+' uur · activiteit onzeker'+(!weatherFresh?' · oudere verwachting':''):weatherPlanning?'Geen voldoende helder en donker tijdvak in de komende 24 uur.':'Weerdata ontbreekt.');
+ const ens=$('ensembleRows');ens.replaceChildren();
+ $('loadEnsemble').disabled=!navigator.onLine||ensembleMeta.state==='loading';
+ set('ensembleStatus',ensembleMeta.state==='loading'?'Scenario’s ophalen…':ensembleMeta.state==='error'?'Niet bereikbaar'+(ensembleData?' · eerdere scenario’s bewaard':''):C.fresh(ensembleMeta.fetched,now,12*C.H)?'Opgehaald '+stamp(ensembleMeta.fetched)+' · DWD ICON-EPS wereldwijd':'Nog geen bruikbare scenario’s');
+ if(C.fresh(ensembleMeta.fetched,now,12*C.H)){for(const r of next24.filter(r=>r.sun<=-6&&r.ensemble).slice(0,12)){const e=r.ensemble;row(ens,fmt(r.t),e.clear+' / '+e.n+' helder · '+e.low+'–'+e.high+'% wolken (10–90%)');}}
  const comparison=$('comparison');comparison.replaceChildren();$('compare').disabled=compareLoading||!navigator.onLine;
  if(compareNote)comparison.append(el('p',compareNote,'fine'));
  if(compareData&&C.fresh(compareData.fetched,now,3*C.H)&&weatherFresh){let diffs=[];for(const r of next24.filter(r=>r.sun<=-6&&r.w?.cloud!=null)){const alt=compareData.rows.find(x=>x.t===r.t);if(alt?.cloud!=null){const diff=Math.abs(alt.cloud-r.w.cloud);diffs.push(diff);if(r.t%(3*C.H)===0)row(comparison,stamp(r.t),num(r.w.cloud)+'% / '+num(alt.cloud)+'%');}}if(diffs.length)comparison.prepend(el('p',diffs.some(d=>d>=35)?'Groot verschil op minstens één donker uur; voorspelling extra onzeker.':'Geen groot verschil op de vergeleken donkere uren.','fine'));else comparison.append(el('p','Geen overlappende donkere uren.','fine'));}
  const timeline=$('timeline');timeline.replaceChildren();
- for(const r of next24.filter((_,i)=>i%2===0)){
+ for(const r of next24.slice(0,12)){
   const score=r.view.score,cls=score===null||score===0?'light':score>=.7?'good':score>=.4?'fair':'poor';
   const n=el('button',undefined,'hour');n.type='button';n.setAttribute('aria-label',fmt(r.t)+': '+r.view.label+(r.w?.cloud!=null?', '+r.w.cloud+' procent bewolking':''));
-  n.title=fmt(r.t)+' · '+r.view.label+(r.w?.cloud!=null?' · '+r.w.cloud+'% bewolking':'');n.addEventListener('click',()=>set('hourDetail',n.title+(r.k?' · globale Kp '+num(r.k.kp,1):'')+' · zon '+num(r.sun,1)+'°'));
+  n.title=fmt(r.t)+' · '+r.view.label+(r.w?.cloud!=null?' · '+r.w.cloud+'% bewolking':'');n.addEventListener('click',()=>set('hourDetail',n.title+(r.ensemble?' · '+r.ensemble.clear+'/'+r.ensemble.n+' scenario’s ≤35% wolken':'')+(r.k?' · globale Kp '+num(r.k.kp,1):'')+' · zon '+num(r.sun,1)+'°'));
   const bar=el('div',undefined,'bar'),fill=el('div',undefined,'fill '+cls);fill.style.setProperty('--height',score===null?'12%':Math.max(8,score*100)+'%');bar.append(fill);n.append(bar,el('span',fmt(r.t,{hour:'2-digit',hourCycle:'h23'})));timeline.append(n);
  }
  const days=$('days');days.replaceChildren();let header=el('div',undefined,'day');header.append(el('span','Nacht vanaf'),el('span','Beste zicht'),el('span','Kp max*'));days.append(header);
@@ -183,7 +218,9 @@ function render(){
  row(ms,'Aurora-ovaal verwachting',ovFresh?'boven locatie '+ov.overhead+' / 100 · omgeving '+ov.nearby+' / 100':'Niet actueel / ontbreekt');
  row(ms,'Richting / hoogte indicatief',direction?direction+' · '+num(ov.angle)+'° · bij ~110 km hoogte':'–');
  row(ms,'Model geldig rond',ovFresh?stamp(ov.forecast):'–');
- row(ms,'FMI · R-index',local?local.name+' · '+Math.round(local.d)+' km · '+num(local.v,1):'Geen actueel station binnen 450 km');
+ row(ms,'Magnetische breedte',num(network.mlat,1)+'° · WMM2025 dipool, benadering');
+ row(ms,'FMI · regionale ontwikkeling',network.stations.length?network.active+' actief · '+network.strong+' sterk · '+network.rising+' stijgend':'Geen recente relevante stations');
+ for(const r of network.stations.slice(0,6))row(ms,r.name+' · '+Math.round(r.d)+' km',r.level+' · R '+num(r.v,1)+' · '+age(r.t)+(r.rising?' · stijgend':'')+(r.local?' · nabij':' · context'));
  row(ms,'FMI · RX volgend uur',rx?rx.id+' · '+num(rx.min,0)+'–'+num(rx.max,0)+' nT · 90%-interval van RX · '+Math.round(rx.d)+' km · '+stamp(rx.t):'Geen bruikbare regionale verwachting');
  row(ms,'Hp30 globaal (GFZ)',hp?num(hp.hp,1)+' · '+fmt(hp.t)+'–'+fmt(hp.t+30*C.M)+' · '+(hp.status||'voorlopig'):'–');
  row(ms,'Kp globaal',kp?num(kp.kp,1)+' · '+stamp(kp.t):'–');
@@ -203,19 +240,44 @@ function render(){
   if(m?.state==='stored')st='Opgeslagen '+stamp(m.fetched);if(Number.isFinite(t))st+=' · data '+stamp(t);else if(m?.fetched&&m.state!=='loading'&&['regional','rx','hp30','propagated'].includes(key))st+=' · geen actuele bruikbare data';
   row(sources,f.name,st,'sourceRow');
  }
+ row(sources,'Open-Meteo · DWD ICON-EPS',ensembleMeta.state==='loading'?'Ophalen…':ensembleMeta.state==='error'?'Niet bereikbaar':C.fresh(ensembleMeta.fetched,now,12*C.H)?'Opgehaald '+stamp(ensembleMeta.fetched):'Niet actueel / ontbreekt','sourceRow');
  row(sources,'Open-Meteo · weer',weatherMeta.state==='loading'?'Ophalen…':weatherMeta.state==='error'?'Niet bereikbaar'+(weatherData?' · vorige data':''):weatherMeta.fetched?(weatherMeta.state==='stored'?'Opgeslagen ':'Opgehaald ')+stamp(weatherMeta.fetched):'Nog niet opgehaald','sourceRow');
  const live=!!(mag||local||ovFresh||current),limited=reduced();
  set('status',(!navigator.onLine?'Offline · opgeslagen gegevens':limited?'Databesparing · beperkte verbinding':refreshing?'Bronnen ophalen…':live?'Bronnen beschikbaar':'Geen actuele activiteitsdata')+' · '+fmt(now)+' lokaal'+(weatherMeta.fetched?' · weer '+age(weatherMeta.fetched):''));
- const near=$('nearby');near.replaceChildren();const candidates=places.filter(p=>p!==location&&C.dist(location.lat,location.lon,p.lat,p.lon)<=300).sort((a,b)=>C.dist(location.lat,location.lon,a.lat,a.lon)-C.dist(location.lat,location.lon,b.lat,b.lon)).slice(0,4);
- for(const p of candidates){const stored=weatherCache[placeKey(p)],usable=C.fresh(stored?.fetched,now,24*C.H),r=usable?stored.rows.filter(r=>r.t>=now-C.H&&r.t<now+12*C.H).map(r=>({...r,view:C.viewing(r.cloud,C.sunAltitude(r.t+C.H/2,p.lat,p.lon),r.vis,r.precip)})).sort((a,b)=>(b.view.score??-1)-(a.view.score??-1))[0]:null;const n=el('button',undefined,'nearPlace');n.type='button';n.append(el('span',p.name),el('span',r&&r.view.score!==null?r.view.label+' · '+stamp(r.t)+' · '+age(stored.fetched):'Geen bruikbaar opgeslagen weer'));n.addEventListener('click',()=>{$('place').value=placeKey(p);pref('aura-place',placeKey(p));choose(p);});near.append(n);}
+ const near=$('nearby');near.replaceChildren();
+ const candidates=places.filter(p=>p!==location).map(p=>({p,d:C.dist(location.lat,location.lon,p.lat,p.lon)})).filter(x=>x.d<=300).map(x=>{
+ const stored=weatherCache[placeKey(x.p)],usable=C.fresh(stored?.fetched,now,24*C.H);
+ const r=usable?stored.rows.filter(r=>r.t>=Math.floor(now/C.H)*C.H&&r.t<now+6*C.H).map(r=>({...r,view:C.viewing(r.cloud,C.sunAltitude(Math.max(now,r.t)+C.H/2,x.p.lat,x.p.lon),r.vis,r.precip)})).sort((a,b)=>(b.view.score??-1)-(a.view.score??-1)||a.t-b.t)[0]:null;
+ return {...x,r,stored};
+ }).sort((a,b)=>(b.r?.view.score??-1)-(a.r?.view.score??-1)||a.d-b.d).slice(0,4);
+ for(const {p,d,r,stored} of candidates){const n=el('button',undefined,'nearPlace');n.type='button';
+ const timeAt=new Intl.DateTimeFormat('nl-NL',{timeZone:p.tz,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ n.append(el('span',p.name+' · '+Math.round(d)+' km hemelsbreed'),el('span',r&&r.view.score!==null?r.view.label+' · '+timeAt.format(r.t)+' · '+age(stored.fetched):'Geen bruikbaar opgeslagen weer'));n.addEventListener('click',()=>{$('place').value=placeKey(p);pref('aura-place',placeKey(p));choose(p);});near.append(n);}
  if(!candidates.length)near.append(el('p','Geen vaste routeplaats binnen 300 km.','fine'));
  const storedCount=Object.values(weatherCache).filter(x=>C.fresh(x.fetched,now,24*C.H)).length;
  set('offlineInfo',(packNote?packNote+' · ':'')+(storageOK?storedCount+' plaatsen met opgeslagen weer (max. 24 uur bruikbaar).':'Opslag niet beschikbaar; offline data niet verzekerd.')+' '+(limited?'Grote modeldownload gepauzeerd. ':'')+'Bij geen internet veroudert de actuele activiteit; open AURA eerst online.');
  const logs=$('obsList');logs.replaceChildren();
  for(const x of observations.slice(-3).reverse())row(logs,x.kind+' · '+x.place,stamp(x.t),'sourceRow');
- $('exportObs').disabled=!observations.length;
+ const validation=C.evaluateObservations(observations);
+ set('validation',validation.hit+validation.miss+validation.falseAlert+validation.quiet?'Eigen steekproef: '+validation.hit+' oogwaarnemingen met waarschuwing · '+validation.miss+' zonder · '+validation.falseAlert+' waarschuwingen zonder waarneming. '+validation.excluded+' niet beoordeelbaar. Geen gekalibreerde statistiek.':'Nog geen vergelijkbare oogwaarnemingen met actuele score.');
+ $('exportObs').disabled=!observations.length&&!snapshots.length;
  $('pack').disabled=packing||!navigator.onLine;$('heavy').disabled=!navigator.onLine||meta.oval?.state==='loading';
 
+}
+async function handleWatch(alert,sample,now){
+ if(placeKey(location)!==null&&sample.sun<=-6&&(sample.score!==null||sample.stations.length)&&(!snapshots.length||now-snapshots.at(-1).t>=10*C.M||snapshots.at(-1).place!==sample.place)){
+  snapshots.push(sample);snapshots=snapshots.slice(-2500);persist();
+ }
+ if(alert.tier===0||!navigator.onLine||document.hidden)return;
+ if(lastAlert&&lastAlert.place===sample.place&&now-lastAlert.t<20*C.M&&alert.tier<=lastAlert.tier)return;
+ lastAlert={t:now,tier:alert.tier,place:sample.place};
+ if(watchPermission!=='granted')return;
+ try{
+  const reg=await navigator.serviceWorker?.getRegistration();
+  if(!watching||!navigator.onLine||document.hidden||lastSnapshot?.place!==sample.place)return;
+  if(reg?.active)await reg.showNotification('AURA · '+alert.title,{body:sample.place+' · '+alert.note,tag:'aura-watch',icon:'./icon.svg'});
+  else if(typeof Notification!=='undefined'&&Notification.permission==='granted')new Notification('AURA · '+alert.title,{body:sample.place+' · '+alert.note,tag:'aura-watch'});
+ }catch{watchPermission='visual';set('watchState','Actief · alleen visueel (meldingen niet beschikbaar)');}
 }
 places.forEach((p,i)=>{const o=el('option',p.name);o.value=String(i);$('place').append(o);});
 hydrate();$('lowData').checked=pref('aura-low-data')==='1';const saved=Number(pref('aura-place'));if(Number.isInteger(saved)&&places[saved]){$('place').value=String(saved);location=places[saved];}
@@ -233,12 +295,14 @@ $('gps').addEventListener('click',()=>{
 const themed=pref('aura-theme');if(['dark','light'].includes(themed))document.documentElement.dataset.theme=themed;
 $('theme').addEventListener('click',()=>{const current=document.documentElement.dataset.theme||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');const next=current==='dark'?'light':'dark';document.documentElement.dataset.theme=next;pref('aura-theme',next);});
 $('lowData').addEventListener('change',()=>{pref('aura-low-data',$('lowData').checked?'1':'0');render();if(!$('lowData').checked)refresh();});
-$('compare').addEventListener('click',compareWeather);$('pack').addEventListener('click',packRoute);$('heavy').addEventListener('click',async()=>{const p=fetchFeed('oval',true,true);render();await p;render();});
+$('loadEnsemble').addEventListener('click',()=>fetchEnsemble(true));
+ $('watchToggle').addEventListener('click',async()=>{watching=!watching;lastAlert=null;if(watching&&typeof Notification!=='undefined'){try{watchPermission=Notification.permission==='default'?await Notification.requestPermission():Notification.permission;}catch{watchPermission='visual';}}render();if(watching)refresh();});
+ $('compare').addEventListener('click',compareWeather);$('pack').addEventListener('click',packRoute);$('heavy').addEventListener('click',async()=>{const p=fetchFeed('oval',true,true);render();await p;render();});
 $('refresh').addEventListener('click',()=>refresh(true));
 window.addEventListener('online',()=>{render();refresh();});window.addEventListener('offline',render);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){render();refresh();}});
 setInterval(()=>{if(!document.hidden){render();refresh();}},2*C.M);
-$('observe').addEventListener('change',()=>{const kind=$('observe').value;if(!kind)return;observations.push({t:Date.now(),place:location===gpsLoc?'GPS (coördinaten niet bewaard)':location.name,kind,score:$('score').textContent,advice:$('headline').textContent});observations=observations.slice(-250);$('observe').value='';persist();render();});
-$('exportObs').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(observations,null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='aura-waarnemingen.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
+$('observe').addEventListener('change',()=>{const kind=$('observe').value;if(!kind)return;observations.push({t:Date.now(),place:location===gpsLoc?'GPS (coördinaten niet bewaard)':location.name,kind,score:$('score').textContent,advice:$('headline').textContent,snapshot:lastSnapshot&&Date.now()-lastSnapshot.t<5*C.M?lastSnapshot:null});observations=observations.slice(-250);$('observe').value='';persist();render();});
+$('exportObs').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({version:4,observations,snapshots,validation:C.evaluateObservations(observations)},null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='aura-waarnemingen.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 render();refresh();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});

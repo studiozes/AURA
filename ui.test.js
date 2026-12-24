@@ -11,12 +11,12 @@ class MockElement {
  setAttribute(){}
  get options(){return this.children;}
 }
-function start(saved){
+function start(saved,opts={}){
  const nodes=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new MockElement()]));
  const hero=new MockElement(),storage=new Map(saved?[['aura-data-v3',JSON.stringify(saved)]]:[]);
  class Clock extends Date{static now(){return now;}}
  const dom={getElementById:id=>nodes[id],createElement:()=>new MockElement(),querySelector:()=>hero,documentElement:new MockElement(),hidden:false,addEventListener(){}};
- vm.runInNewContext(code,{AuraCore:C,document:dom,Date:Clock,navigator:{onLine:false},Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},AbortController,URL,URLSearchParams});
+ vm.runInNewContext(code,{AuraCore:C,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams});
  return {nodes,hero,storage};
 }
 test('offline first launch renders without source data and never invents activity score',()=>{
@@ -26,5 +26,38 @@ test('offline retained weather and active nearby station produce immediate viewi
  const stamp=new Date(now-C.M).toISOString();
  const saved={data:{regional:{data:{TRO:{Station:'Tromsø',Time:stamp,'Geographic latitude':69.65,'Geographic longitude':18.95,'R-index':99,'Limit value lower':20,'Limit value higher':40}}}},meta:{regional:{fetched:now-C.M}},weather:{0:{fetched:now-C.M,rows:[{t:now,cloud:0,low:0,mid:0,high:0,vis:10000,precip:0}]}}};
  const {nodes,hero,storage}=start(saved);assert.equal(nodes.headline.textContent,'Ga nu kijken');assert.equal(hero.dataset.action,'now');assert.ok(nodes.score.textContent>=7);
- nodes.observe.value='Met het oog gezien';nodes.observe.events.change();assert.equal(JSON.parse(storage.get('aura-data-v3')).observations[0].kind,'Met het oog gezien');
+ nodes.observe.value='Met het oog gezien';nodes.observe.events.change();assert.equal(JSON.parse(storage.get('aura-data-v4')).observations[0].kind,'Met het oog gezien');
+});
+test('migrated local observation records source snapshot and foreground controls render offline',()=>{
+ const {nodes,storage}=start();
+ assert.equal(nodes.watchToggle.textContent,'Start kijkwacht');
+ assert.match(nodes.ensembleStatus.textContent,/Nog geen/);
+ assert.equal(nodes.loadEnsemble.disabled,true);
+ nodes.observe.value='Hemel onzichtbaar';nodes.observe.events.change();
+ const saved=JSON.parse(storage.get('aura-data-v4'));
+ assert.equal(saved.observations[0].snapshot.version,4);
+ assert.equal(saved.observations[0].snapshot.score,null);
+ assert.equal(storage.has('aura-data-v3'),false);
+});
+
+test('online UI processes live-shaped FMI and ensemble fixtures, source failure stays non-blocking',async()=>{
+ const hour=Array.from({length:48},(_,i)=>new Date(now+i*C.H).toISOString());
+ const weather={hourly:{time:hour,cloud_cover:hour.map(()=>25),cloud_cover_low:hour.map(()=>10),visibility:hour.map(()=>12000),precipitation:hour.map(()=>0)}};
+ const ensemble={hourly:{time:hour,cloud_cover:hour.map(()=>20)}};
+ for(let i=1;i<=19;i++)ensemble.hourly['cloud_cover_member'+String(i).padStart(2,'0')]=hour.map(()=>i<15?20:95);
+ const regional={data:{TRO:{Station:'Tromsø',Time:new Date(now-C.M).toISOString(),'Geographic latitude':69.65,'Geographic longitude':18.95,'R-index':99,'Limit value lower':20,'Limit value higher':40}}};
+ const fetch=async url=>{
+  const body=url.includes('ensemble-api')?ensemble:url.includes('api.open-meteo')?weather:url.includes('r_index_latest')?regional:null;
+  return {ok:body!==null,status:503,json:async()=>body,text:async()=>''};
+ };
+ const {nodes,storage}=start(undefined,{online:true,fetch});
+ for(let i=0;i<30&&nodes.refresh.disabled;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(nodes.refresh.disabled,false);
+ assert.equal(nodes.headline.textContent,'Ga nu kijken');
+ assert.match(nodes.ensembleNow.textContent,/15 van 20/);
+ assert.match(nodes.ensembleStatus.textContent,/Opgehaald/);
+ assert.equal(nodes.timeline.children.length,12);
+ const saved=JSON.parse(storage.get('aura-data-v4'));assert.equal(saved.ensembleCache['0'].rows[0].clear,15);
+ await nodes.watchToggle.events.click();assert.equal(nodes.watchToggle.textContent,'Stop kijkwacht');
+ assert.equal(JSON.parse(storage.get('aura-data-v4')).snapshots.length,1);
 });

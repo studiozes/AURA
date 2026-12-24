@@ -67,3 +67,65 @@ test('night boundary follows local time and not UTC noon',()=>{
  assert.equal(C.nightKey(Date.parse('2027-01-21T11:30Z'),'Europe/Oslo'),'2027-01-21');
  assert.equal(C.nightKey(Date.parse('2027-01-21T10:30Z'),'Europe/Oslo'),'2027-01-20');
 });
+test('WMM dipole magnetic latitude is approximate and bounded',()=>{
+ assert.ok(C.magneticLat(80.85,-72.76)>89);
+ assert.ok(C.magneticLat(69.65,18.95)<69.65);
+ assert.ok(Math.abs(C.magneticLat(0,0))<15);
+});
+const mkStation=(lat,lon,t,v)=>({'Geographic latitude':lat,'Geographic longitude':lon,'R-index':v,'Limit value lower':20,'Limit value higher':60,Time:new Date(t).toISOString()});
+test('network chooses strong nearby signal rather than closer quiet station',()=>{
+ const raw={data:{A:mkStation(69.65,18.95,now,1),B:mkStation(69.3,19.1,now,80)}};
+ const n=C.regionalNetwork(raw,[],loc,now);
+ assert.equal(n.local.id,'B');assert.equal(n.discord,true);
+ const a=C.assess(null,n,C.viewing(0,-25,10000,0),now,loc);
+ assert.equal(a.title,'Ga nu kijken');assert.match(a.confidence,/verschillen/);
+});
+test('remote regional stations encourage a quick visual check, not a local numeric score',()=>{
+ const l={lat:67.93,lon:13.09},raw={data:{KIL:mkStation(69.05,20.79,now,95),MUO:mkStation(68.02,23.53,now,35)}};
+ const n=C.regionalNetwork(raw,[],l,now);
+ assert.equal(n.local,null);assert.ok(n.active>=1);assert.equal(n.corroborated,true);
+ const a=C.assess(null,n,C.viewing(0,-25,10000,0),now,l);
+ assert.equal(a.title,'Kijk even buiten');assert.equal(a.score,null);
+ assert.equal(C.watchSignal(a,n,C.viewing(0,-25,10000,0),null,null,now).tier,1);
+});
+test('regional increase requires distinct temporally continuous samples, not repeated polling',()=>{
+ const make=(t,v)=>({data:{A:mkStation(69.65,18.95,t,v)}});
+ let h=C.mergeRegional([],make(now-10*C.M,10),now);
+ h=C.mergeRegional(h,make(now-5*C.M,18),now);h=C.mergeRegional(h,make(now,35),now);
+ const n=C.regionalNetwork(make(now,35),h,loc,now);
+ assert.equal(n.increase,true);assert.equal(n.rising,1);
+ const repeated=C.mergeRegional([],make(now,35),now);
+ assert.equal(C.regionalNetwork(make(now,35),[...repeated,...repeated,...repeated],loc,now).increase,false);
+ assert.equal(C.regionalNetwork(make(now-20*C.M,100),h,loc,now).stations.length,0);
+});
+test('ensemble requires adequate valid individual scenarios; ignores statistical aggregates',()=>{
+ const hourly={time:[new Date(now).toISOString(),new Date(now+C.H).toISOString()],cloud_cover:[30,null],cloud_cover_mean:[50,10]};
+ for(let i=1;i<=19;i++)hourly['cloud_cover_member'+String(i).padStart(2,'0')]=[i<15?20:95,i<5?20:null];
+ const r=C.ensemble({hourly});
+ assert.equal(r.length,1);assert.equal(r[0].n,20);assert.equal(r[0].clear,15);assert.equal(C.ensembleLabel(r[0]).label,'Veel heldere scenario’s');
+ assert.equal(C.ensemble({hourly:{time:hourly.time,cloud_cover:[20,20]}}).length,0);
+});
+test('cloud scenario alternatives preserve uncertainty and cannot bypass darkness',()=>{
+ const e={n:40,clear:20,median:50,low:10,high:90};
+ const dark={t:now,sun:-25,ensemble:e,view:{score:.1}},day={...dark,t:now+C.H,sun:10};
+ assert.equal(C.alternativeWindow([day,dark]),dark);
+ assert.equal(C.alternativeWindow([day]),null);
+ assert.equal(C.windowConfidence({start:now,end:now+C.H},[dark]).label,'Wolken onzeker');
+});
+test('watch never announces aurora on positive solar wind alone when cloudy or daytime',()=>{
+ const solar={arrival:now+30*C.M,avg:-6,trend:{label:'Aanhoudend zuid'}},quiet={title:'Beperkte indicatie'};
+ assert.equal(C.watchSignal(quiet,{},C.viewing(100,-25,10000,0),null,solar,now).tier,0);
+ assert.equal(C.watchSignal(quiet,{},C.viewing(0,5,10000,0),null,solar,now).tier,0);
+ assert.equal(C.watchSignal(quiet,{},C.viewing(0,-25,10000,0),null,solar,now).tier,1);
+});
+test('evaluation separates eye/camera, unknown and blocked sky observations',()=>{
+ const obs=(kind,score,tier)=>({kind,snapshot:{score,tier}});
+ const r=C.evaluateObservations([obs('Met het oog gezien',8,2),obs('Met het oog gezien',2,0),obs('Niet gezien, hemel helder',8,2),obs('Niet gezien, hemel helder',2,0),obs('Alleen met camera gezien',2,0),obs('Hemel onzichtbaar',8,2),obs('Met het oog gezien',null,1)]);
+ assert.deepEqual(r,{hit:1,miss:1,falseAlert:1,quiet:1,excluded:3});
+});
+test('historical replay excludes future measurements and unobservable labels',()=>{
+ const replay=require('./replay.js'),case1={t:now,loc:{lat:69.65,lon:18.95},regional:{data:{A:mkStation(69.65,18.95,now,1),B:mkStation(69.3,19.1,now,80)}},weather:{issued:now-C.H,cloud:0,vis:10000,precip:0},observed:'eye'};
+ const future={...case1,regional:{data:{A:mkStation(69.65,18.95,now+5*C.M,100)}}};
+ const r=replay([case1,future,{...case1,observed:'obscured'}]);
+ assert.equal(r.v3.miss,1);assert.equal(r.v4.hit,1);assert.equal(r.v3.unknown,1);assert.equal(r.v4.unknown,1);assert.equal(r.excluded,1);
+});

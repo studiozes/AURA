@@ -62,17 +62,106 @@ function oval(raw,loc) {
  return {overhead,nearby:Math.round(strongest),nearbyDistance,direction,angle,forecast:time(raw['Forecast Time']),observed:time(raw['Observation Time'])};
 }
 function ovalFresh(ov,now){return !!(ov&&fresh(ov.observed,now,100*M)&&Number.isFinite(ov.forecast)&&ov.forecast>=now-15*M&&ov.forecast<=now+120*M&&ov.forecast>=ov.observed-5*M);}
-function stations(raw,loc) {
+// Centered dipole WMM2025 (NOAA NCEI). Approximation, not AACGM.
+function magneticLat(lat,lon){return 90-dist(lat,lon,80.85,-72.76)/6371/rad;}
+function stationSamples(raw){
  return Object.entries(raw?.data||{}).flatMap(([id,r])=>{
  if(!r||typeof r!=='object')return [];
  const lat=range(r['Geographic latitude'],-90,90),lon=range(r['Geographic longitude'],-180,360);
  if(lat===null||lon===null)return [];
- const d=dist(loc.lat,loc.lon,lat,lon);
- return d<=450&&Math.abs(loc.lat-lat)<=3?[{id,name:r.Station||id,d,t:time(r.Time),v:number(r['R-index']),lo:number(r['Limit value lower']),hi:number(r['Limit value higher'])}]:[];
- }).sort((a,b)=>a.d-b.d);
+ return [{id,name:r.Station||id,lat,lon,t:time(r.Time),v:number(r['R-index']),lo:number(r['Limit value lower']),hi:number(r['Limit value higher'])}];
+ });
+}
+function stations(raw,loc) {
+ return stationSamples(raw).map(r=>({...r,d:dist(loc.lat,loc.lon,r.lat,r.lon),delta:Math.abs(magneticLat(loc.lat,loc.lon)-magneticLat(r.lat,r.lon))})).filter(r=>r.d<=450&&r.delta<=3).sort((a,b)=>a.d-b.d);
 }
 function regional(raw,loc,now) {
  return stations(raw,loc).filter(r=>r.v!==null&&r.v>=0&&r.lo>0&&r.hi>r.lo&&fresh(r.t,now,30*M)).map(r=>({...r,level:r.v>=r.hi?'Sterk':r.v>=r.lo?'Actief':'Rustig'}))[0]??null;
+}
+function mergeRegional(history,raw,now){
+ const by=new Map();
+ for(const r of [...(history||[]),...stationSamples(raw)]){
+  if(r.v!==null&&r.v>=0&&r.lo>0&&r.hi>r.lo&&fresh(r.t,now,90*M))by.set(r.id+'@'+r.t,r);
+ }
+ return [...by.values()].sort((a,b)=>a.t-b.t).slice(-600);
+}
+function regionalNetwork(raw,history,loc,now){
+ const mlat=magneticLat(loc.lat,loc.lon);
+ const stations=stationSamples(raw).map(r=>({...r,d:dist(loc.lat,loc.lon,r.lat,r.lon),delta:Math.abs(mlat-magneticLat(r.lat,r.lon))}))
+ .filter(r=>r.v!==null&&r.v>=0&&r.lo>0&&r.hi>r.lo&&fresh(r.t,now,15*M)&&r.t<=now+M&&r.d<=650&&r.delta<=3)
+ .map(r=>{
+  const series=[...new Map((history||[]).filter(x=>x.id===r.id&&x.t<=r.t&&x.t>=r.t-30*M&&x.lo>0&&x.hi>0&&Number.isFinite(x.v)).map(x=>[x.t,x])).values()].sort((a,b)=>a.t-b.t);
+  const recent=series.slice(-5),start=recent[0],end=recent.at(-1),ratio=r.v/r.lo;
+  const rising=recent.length>=3&&end.t===r.t&&end.t-start.t>=10*M&&recent.every((x,i)=>!i||x.t-recent[i-1].t<=10*M)&&ratio>=1&&ratio-start.v/start.lo>=.6&&ratio>=1.5*start.v/start.lo;
+  return {...r,ratio,rising,level:r.v>=r.hi?'Sterk':r.v>=r.lo?'Actief':'Rustig',local:r.d<=200&&r.delta<=2.5};
+ }).sort((a,b)=>a.d+70*a.delta-b.d-70*b.delta);
+ const close=stations.filter(r=>r.local),active=stations.filter(r=>r.v>=r.lo),strong=stations.filter(r=>r.v>=r.hi),rising=stations.filter(r=>r.rising);
+ // Prefer a strong nearby station over a closer quiet one. Remote stations never create a local score.
+ const local=close.find(r=>r.level==='Sterk')||close.find(r=>r.level==='Actief')||close[0]||null;
+ const corroborated=active.length>=2&&strong.length>=1;
+ const increase=rising.some(r=>r.local)||rising.length>=2;
+ return {stations,local,mlat,active:active.length,strong:strong.length,rising:rising.length,corroborated,remoteStrong:strong.some(r=>!r.local&&r.d<=450&&r.delta<=1.5),increase,discord:close.some(r=>r.level==='Sterk')&&close.some(r=>r.level==='Rustig')};
+}
+function assess(ov,network,view,now,loc){
+ const local=network?.local||null, context=network?.stations?.[0]||null;
+ const result=nowScore(ov,local||(context?{...context,d:Math.max(201,context.d)}:null),view,now,loc);
+ if(result.title==='Ga nu kijken'&&network?.discord)return {...result,confidence:'Regionale stations verschillen',note:'Een nabij station is sterk actief. Andere stations zijn rustig; controleer de hemel direct.'};
+ const remote=(network?.corroborated||network?.remoteStrong)&&local?.level!=='Sterk',rapid=network?.increase;
+ if(view.reason!=='daglicht'&&(remote||rapid)&&result.title!=='Ga nu kijken'){
+  const note=rapid?'Meerdere of nabije magnetische metingen nemen snel toe.':network?.corroborated?'Meerdere regionale stations zijn actief; geen lokale zichtbevestiging.':'Een station op vergelijkbare magnetische breedte is sterk actief; geen lokale zichtbevestiging.';
+  if(view.score===null)return {...result,score:null,title:'Wees alert · controleer de hemel',note,confidence:'Regionaal signaal'};
+  if(view.score>=.28)return {...result,title:'Kijk even buiten',note:note+' Kijk bij een heldere opening.',confidence:'Regionaal vroegsignaal'};
+  return {...result,title:'Zoek een heldere opening',note:note+' Bewolking beperkt het zicht.',confidence:'Regionaal vroegsignaal'};
+ }
+ return result;
+}
+function ensemble(raw){
+ const h=raw?.hourly;if(!Array.isArray(h?.time))return [];
+ // A single model: control member + numbered perturbed members. Never count means as members.
+ const keys=Object.keys(h).filter(k=>/^cloud_cover(?:_member\d+)?$/.test(k)&&Array.isArray(h[k]));
+ if(keys.length<10)return [];
+ const quantile=(a,p)=>a[Math.round((a.length-1)*p)];
+ return h.time.flatMap((v,i)=>{
+ const t=time(v),values=keys.map(k=>range(h[k][i],0,100)).filter(x=>x!==null).sort((a,b)=>a-b);
+ if(t===null||values.length<10||values.length<keys.length*.7)return [];
+ return [{t,n:values.length,clear:values.filter(x=>x<=35).length,median:quantile(values,.5),low:quantile(values,.1),high:quantile(values,.9)}];
+ });
+}
+function ensembleLabel(e){
+ if(!e||!e.n)return null;
+ const share=e.clear/e.n;
+ return {share,label:share>=.75?'Veel heldere scenario’s':share>=.25?'Wolken onzeker':'Weinig heldere scenario’s'};
+}
+function windowConfidence(window,rows){
+ if(!window)return null;
+ const relevant=rows.filter(r=>r.t>=window.start&&r.t<window.end&&r.ensemble);
+ if(!relevant.length)return null;
+ const share=relevant.reduce((a,r)=>a+r.ensemble.clear/r.ensemble.n,0)/relevant.length;
+ const full=relevant.length===Math.round((window.end-window.start)/H);
+ return {share,label:!full?'Deels bekend':share>=.75?'Veel heldere scenario’s':share>=.25?'Wolken onzeker':'Weinig heldere scenario’s'};
+}
+function alternativeWindow(rows){
+ const valid=rows.filter(r=>r.sun<=-6&&r.ensemble&&r.ensemble.clear/r.ensemble.n>=.35&&r.view.score!==null&&r.view.score<.4);
+ return valid.sort((a,b)=>b.ensemble.clear/b.ensemble.n-a.ensemble.clear/a.ensemble.n||a.t-b.t)[0]??null;
+}
+function watchSignal(assessment,network,view,upcoming,solar,now){
+ if(view.reason==='daglicht')return {tier:0,title:'Wacht op duisternis',note:'Controleer de nachtverwachting.'};
+ if(assessment.title==='Ga nu kijken')return {tier:2,title:'Ga nu kijken',note:assessment.note};
+ if(assessment.title==='Sterk signaal · controleer de hemel'||assessment.title==='Kijk even buiten'&&(network?.corroborated||network?.remoteStrong||network?.increase)||network?.local?.level==='Sterk')return {tier:1,title:'Wees alert',note:assessment.note};
+ if(view.score!==null&&view.score>=.28&&upcoming?.score>=6)return {tier:1,title:'Kansrijk modelvenster',note:'Modelindicatie voor het aangegeven tijdstip, geen zichtmelding.'};
+ if(solar?.arrival>now&&solar.avg!==null&&solar.avg<=-4&&solar.trend?.label==='Aanhoudend zuid'&&view.score!==null&&view.score>=.28)return {tier:1,title:'Mogelijk gunstige zonnewind',note:'Aanhoudend zuidwaartse Bz; geen voorspeld aanvangstijdstip.'};
+ return {tier:0,title:'Volg de ontwikkeling',note:'Een rustig signaal sluit noorderlicht niet uit.'};
+}
+function evaluateObservations(logs){
+ const result={hit:0,miss:0,falseAlert:0,quiet:0,excluded:0};
+ for(const r of logs||[]){
+  const pos=r.kind==='Met het oog gezien',neg=r.kind==='Niet gezien, hemel helder';
+  const assessed=Number.isFinite(r.snapshot?.score)||r.snapshot?.tier>=1&&r.snapshot?.stations?.length>0;
+  if(!assessed||r.snapshot?.sun>-6||(!pos&&!neg)){result.excluded++;continue;}
+  const alert=r.snapshot.tier>=1;
+  if(pos)result[alert?'hit':'miss']++;else result[alert?'falseAlert':'quiet']++;
+ }
+ return result;
 }
 function rememberOval(history,raw,now){
  const models=[...(history||[]),raw].filter(r=>r?.coordinates?.length&&fresh(time(r['Observation Time']),now,100*M)&&Number.isFinite(time(r['Forecast Time'])));
@@ -181,7 +270,7 @@ function moon(t,lat,lon){
 }
 function bestWindow(rows) {
  let best=null,run=[];
- const close=()=>{if(run.length){const mean=run.reduce((s,x)=>s+x.view.score,0)/run.length;const merit=mean+Math.min(run.length,4)*.04;if(!best||merit>best.merit)best={start:run[0].t,end:run.at(-1).t+H,mean,merit};}run=[];};
+ const close=()=>{if(run.length){const mean=run.reduce((s,x)=>s+x.view.score,0)/run.length;const ens=run.filter(r=>r.ensemble);const agreement=ens.length===run.length?ens.reduce((sum,r)=>sum+r.ensemble.clear/r.ensemble.n,0)/ens.length:null;const merit=mean+Math.min(run.length,4)*.04+(agreement===null?0:.18*(agreement-.5));if(!best||merit>best.merit)best={start:run[0].t,end:run.at(-1).t+H,mean,merit};}run=[];};
  for(const r of rows){if(r.view.score!==null&&r.view.score>=.4){if(run.length&&r.t-run.at(-1).t!==H)close();run.push(r);}else close();}
  close();return best;
 }
@@ -191,6 +280,6 @@ function dailyOutlook(raw) {
  if(!m)return [];const t=Date.parse(m[1]+' '+m[2]+' '+m[3]+' UTC'),k=range(m[4],0,9);return Number.isFinite(t)&&k!==null?[{t,kp:k}]:[];
  });
 }
-const api={H,M,number,range,time,fresh,kp,solar,dist,bearing,elevation,compactOval,oval,ovalFresh,regional,stations,rememberOval,selectOval,sunAltitude,weather,viewing,nowScore,nextScore,mergeSolar,solarTrend,solarDetails,propagated,hp30,nightKey,rx,moon,bestWindow,dailyOutlook};
+const api={H,M,number,range,time,fresh,kp,solar,dist,bearing,elevation,compactOval,oval,ovalFresh,regional,stations,magneticLat,mergeRegional,regionalNetwork,assess,ensemble,ensembleLabel,windowConfidence,alternativeWindow,watchSignal,evaluateObservations,rememberOval,selectOval,sunAltitude,weather,viewing,nowScore,nextScore,mergeSolar,solarTrend,solarDetails,propagated,hp30,nightKey,rx,moon,bestWindow,dailyOutlook};
 if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AuraCore=api;
 })(globalThis);
