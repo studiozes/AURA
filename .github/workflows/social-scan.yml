@@ -10,6 +10,12 @@ on:
       - 'scripts/scan-social.cjs'
       - 'social-v8.js'
       - 'evidence-v8.js'
+      - 'models-v9.js'
+      - 'decision-v9.js'
+      - 'app-v9.js'
+      - 'index.html'
+      - 'style-v9.css'
+      - '*.test.js'
       - 'scripts/scan-observations.cjs'
 permissions:
   contents: write
@@ -22,8 +28,24 @@ jobs:
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@v4
-      - name: Collect public observations and photo metadata
-        run: node scripts/scan-social.cjs /tmp/social.json
+      - name: Validate release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: node --test core.test.js social.test.js evidence.test.js ui.test.js decision.test.js models.test.js
+      - name: Read previous generated snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          ref=refs/heads/aura-social-cache
+          previous=$(git ls-remote origin "$ref" | cut -f1)
+          printf '%s' "$previous" > /tmp/aura-previous-ref
+          if [ -n "$previous" ]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            [ "$(git rev-parse FETCH_HEAD)" = "$previous" ]
+            [ "$(git ls-tree --name-only FETCH_HEAD)" = "social.json" ]
+            git show FETCH_HEAD:social.json > /tmp/aura-previous.json
+          fi
+      - name: Collect public observations and compact NOAA model
+        run: node scripts/scan-social.cjs /tmp/social.json /tmp/aura-previous.json
       - name: Publish compact snapshot on dedicated data branch
         shell: bash
         run: |
@@ -31,12 +53,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           ref=refs/heads/aura-social-cache
-          previous=$(git ls-remote origin "$ref" | cut -f1)
-          # Never rewrite a user branch; this dedicated branch contains only the generated snapshot.
-          if [ -n "$previous" ]; then
-            git fetch --no-tags --depth=1 origin "$ref"
-            [ "$(git ls-tree --name-only FETCH_HEAD)" = "social.json" ]
-          fi
+          previous=$(cat /tmp/aura-previous-ref)
+          # Never rewrite a user branch; the guarded branch was inspected above.
           blob=$(git hash-object -w /tmp/social.json)
           tree=$(printf '100644 blob %s\tsocial.json\n' "$blob" | git mktree)
           commit=$(printf 'AURA transient public photo signals\n' | git commit-tree "$tree")

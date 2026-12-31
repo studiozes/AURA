@@ -1,5 +1,5 @@
-const CACHE='aura-shell-v8';
-const SHELL=['./','./index.html','./style-v7.2.css','./core-v7.1.js','./route-v7.1.js','./social-v8.js','./evidence-v8.js','./app-v8.js','./icon.svg','./manifest.json'];
+const CACHE='aura-shell-v9';
+const SHELL=['./','./index.html','./style-v9.css','./core-v7.1.js','./route-v7.1.js','./social-v8.js','./evidence-v8.js','./models-v9.js','./decision-v9.js','./app-v9.js','./icon.svg','./manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('aura-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{

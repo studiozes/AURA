@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const C=require('./core-v7.1.js'),R=require('./route-v7.1.js'),S=require('./social-v8.js'),E=require('./evidence-v8.js');
-const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app-v8.js','utf8');
+const C=require('./core-v7.1.js'),R=require('./route-v7.1.js'),S=require('./social-v8.js'),E=require('./evidence-v8.js'),P=require('./models-v9.js'),D=require('./decision-v9.js');
+const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app-v9.js','utf8');
 const now=Date.parse('2027-01-21T20:00:00Z');
 class MockElement {
  constructor(){this.textContent='';this.value='';this.checked=false;this.children=[];this.dataset={};this.style={setProperty(){}};this.events={};}
@@ -17,7 +17,7 @@ function start(saved,opts={}){
  if(opts.place!==undefined)storage.set('aura-place',String(opts.place));
  class Clock extends Date{static now(){return opts.now??now;}}
  const dom={getElementById:id=>nodes[id],createElement:()=>new MockElement(),querySelector:()=>hero,documentElement:new MockElement(),hidden:false,addEventListener(){}};
- const context={AuraCore:C,AuraRoute:R,AuraSocial:S,AuraEvidence:E,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams};
+ const context={AuraCore:C,AuraRoute:R,AuraSocial:S,AuraEvidence:E,AuraModels:P,AuraDecision:D,document:dom,Date:Clock,navigator:{onLine:!!opts.online,connection:opts.connection},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams};
  const browserLocation=Object.freeze({href:'https://aura.studiozes.nl/'});Object.defineProperty(context,'location',{value:browserLocation,configurable:false,writable:false});
  vm.runInNewContext(code,context);assert.equal(context.location,browserLocation);
  return {nodes,hero,storage};
@@ -28,7 +28,7 @@ test('offline first launch renders without source data and never invents activit
 test('offline retained weather and active nearby station produce immediate viewing advice; log stays local',()=>{
  const stamp=new Date(now-C.M).toISOString();
  const saved={data:{regional:{data:{TRO:{Station:'Tromsø',Time:stamp,'Geographic latitude':69.65,'Geographic longitude':18.95,'R-index':99,'Limit value lower':20,'Limit value higher':40}}}},meta:{regional:{fetched:now-C.M}},weather:{0:{fetched:now-C.M,rows:[{t:now,cloud:0,low:0,mid:0,high:0,vis:10000,precip:0}]}}};
- const {nodes,hero,storage}=start(saved,{place:0});assert.equal(nodes.headline.textContent,'Ga nu kijken');assert.equal(hero.dataset.action,'now');assert.ok(nodes.score.textContent>=7);
+ const {nodes,hero,storage}=start(saved,{place:0});assert.equal(nodes.headline.textContent,'Kijk even buiten');assert.equal(hero.dataset.action,'check');assert.ok(nodes.score.textContent>=7);
  nodes.observe.value='Met het oog gezien';nodes.observe.events.change();assert.equal(JSON.parse(storage.get('aura-data-v4')).observations[0].kind,'Met het oog gezien');
 });
 test('migrated local observation records source snapshot offline',()=>{
@@ -36,7 +36,7 @@ test('migrated local observation records source snapshot offline',()=>{
  assert.match(nodes.ensembleStatus.textContent,/Nog geen/);
  nodes.observe.value='Hemel onzichtbaar';nodes.observe.events.change();
  const saved=JSON.parse(storage.get('aura-data-v4'));
- assert.equal(saved.observations[0].snapshot.version,4);
+ assert.equal(saved.observations[0].snapshot.version,5);
  assert.equal(saved.observations[0].snapshot.score,null);
  assert.equal(storage.has('aura-data-v3'),false);
 });
@@ -95,9 +95,9 @@ test('immediate outlook prioritizes the next six hours over a later clearer nigh
  const recent={weather:{8:{fetched:morning-C.M,rows}}};
  const planned=start(recent,{now:morning}).nodes;
  assert.equal(planned.periodTitle.textContent,'Komende 6 uur');
- assert.equal(planned.window.textContent,'06:00 – 09:00');
+ assert.equal(planned.window.textContent,'Nu tot ca. 09:00');
  const earlyOnly={weather:{8:{fetched:morning-C.M,rows:rows.slice(0,3)}}};
- assert.equal(start(earlyOnly,{now:morning}).nodes.window.textContent,'06:00 – 09:00');
+ assert.equal(start(earlyOnly,{now:morning}).nodes.window.textContent,'Nu tot ca. 09:00');
 });
 
 test('main view hides advanced controls and an uninformative daylight or unavailable index',()=>{
@@ -189,4 +189,48 @@ test('live IRF signal in the region can prompt a visual check without inventing 
  assert.equal(nodes.headline.textContent,'Kijk even buiten');
  assert.match(nodes.advice.textContent,/Kiruna/);assert.equal(nodes.score.textContent,'–');
  assert.equal(nodes.socialRow.hidden,true);
+});
+test('three primary details groups, existing technical content and controls retained without tiny hour targets',()=>{
+ const headings=[...html.matchAll(/<details class="detailGroup"><summary>([^<]+)<\/summary>/g)].map(x=>x[1]);
+ assert.deepEqual(headings,['Verwachting','Waarnemingen','Bronnen']);
+ const css=fs.readFileSync(__dirname+'/style-v9.css','utf8');
+ assert.match(css,/\.hour\s*\{[^}]*min-width: 44px/);
+ assert.match(html,/id="longOutlook"/);
+});
+test('ordinary startup with compact OVATION frame never requests full NOAA raster or long range outlooks',async()=>{
+ const coords=[];for(let lon=0;lon<360;lon++)for(let lat=35;lat<=90;lat++)coords.push([lon,lat,20]);
+ const t=new Date(now-C.M*40).toISOString(),f=new Date(now+C.M*5).toISOString(),model=P.encode({'Observation Time':t,'Forecast Time':f,coordinates:coords},C);
+ const snapshot={version:1,scannedAt:now,sources:{Mastodon:'ok',Flickr:'ok'},reports:[],models:{version:1,frames:[model]}};
+ const hour=Array.from({length:48},(_,i)=>new Date(now+i*C.H).toISOString());
+ const weather={hourly:{time:hour,cloud_cover:hour.map(()=>0),visibility:hour.map(()=>10000),precipitation:hour.map(()=>0)}};
+ const calls=[],fetch=async url=>{
+  calls.push(url);const body=url.includes('social.json')?snapshot:url.includes('api.open-meteo')?weather:null;
+  return {ok:body!==null,status:503,json:async()=>body,text:async()=>''};
+ };
+ const {nodes,storage}=start(undefined,{online:true,fetch,place:0});
+ for(let i=0;i<80&&nodes.refresh.disabled;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(nodes.refresh.disabled,false);
+ assert.equal(calls.some(u=>u.includes('ovation_aurora_latest.json')),false);
+ assert.equal(calls.some(u=>u.includes('27-day-outlook')||u.includes('45-day-forecast')),false);
+ assert.ok(JSON.parse(storage.get('aura-data-v4')).ovalHistory.length>0);
+});
+test('weak connection obtains compact and essential feeds without requesting optional large data',async()=>{
+ const calls=[],hour=Array.from({length:48},(_,i)=>new Date(now+i*C.H).toISOString());
+ const weather={hourly:{time:hour,cloud_cover:hour.map(()=>0),visibility:hour.map(()=>10000),precipitation:hour.map(()=>0)}};
+ const snapshot={version:1,scannedAt:now,sources:{Mastodon:'ok',Flickr:'ok'},reports:[]};
+ const fetch=async url=>{
+  calls.push(url);const body=url.includes('social.json')?snapshot:url.includes('api.open-meteo')?weather:null;
+  return {ok:body!==null,status:503,json:async()=>body,text:async()=>''};
+ };
+ const {nodes}=start(undefined,{online:true,fetch,place:0,connection:{saveData:true,effectiveType:'2g'}});
+ for(let i=0;i<80&&nodes.refresh.disabled;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(nodes.refresh.disabled,false);
+ assert.ok(calls.some(u=>u.includes('social.json')));
+ assert.ok(calls.some(u=>u.includes('r_index_latest')));
+ assert.ok(!calls.some(u=>u.includes('ovation_aurora_latest.json')||u.includes('ensemble-api')||u.includes('ecmwf_ifs025')));
+});
+test('cached scientific optical evidence is usable briefly offline and expires rather than mimicking live data',()=>{
+ const saved={weather:{0:{fetched:now-C.M,rows:[{t:now,cloud:0,vis:10000,precip:0}]}},evidenceAt:now-C.M,evidence:{version:1,sources:{irf:'ok'},camera:{t:now-C.M,alert:now-C.M,cloud:0}}};
+ const fresh=start(saved,{place:0}).nodes;assert.equal(fresh.headline.textContent,'Kijk even buiten');assert.match(fresh.status.textContent,/Offline/);
+ const expired=start(saved,{place:0,now:now+30*C.M}).nodes;assert.doesNotMatch(expired.advice.textContent,/Kiruna/);
 });

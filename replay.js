@@ -4,9 +4,9 @@
  *    oval:<summary from C.oval>,weather:{issued:ISO time,cloud,vis,precip},observed:"eye"|"none"|"camera"|"obscured"}
  * Input is explicitly supplied by the researcher. No scraping, no synthetic success claims. */
 'use strict';
-const fs=require('node:fs'),C=require('./core.js'),E=require('./evidence-v8.js');
+const fs=require('node:fs'),C=require('./core.js'),E=require('./evidence-v8.js'),D=require('./decision-v9.js');
 function replay(cases){
- const result={total:0,excluded:0,v3:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v4:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v8:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},evidenceCases:0};
+ const result={total:0,excluded:0,v3:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v4:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v8:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v9:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},evidenceCases:0};
  const add=(out,alert,known,actual)=>{
   if(!known&&!alert){out.unknown++;return;}
   if(actual==='eye')out[alert?'hit':'miss']++;else out[alert?'unseenWithAdvice':'quiet']++;
@@ -40,6 +40,8 @@ function replay(cases){
   // Immediate action versus conditional or unknown. A notification of clouds is not a detection.
   const alert8=advice?['Ga nu kijken','Kijk even buiten','Controleer de hemel'].includes(advice.title):alert4;
   add(result.v8,alert8,a4.score!==null||!!local.optical,actual);
+  const a9=D.decide({base:a4,view,measured:local,network,loc,online:true});
+  add(result.v9,a9.alert,a9.assessed,actual);
  }
  return result;
 }
