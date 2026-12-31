@@ -1,8 +1,10 @@
-# AURA v4
+# AURA v5
 
 Zelfstandige noorderlichtmonitor voor Noord-Europa, passend bij NORD. Statische PWA, zonder account, framework, API-sleutel of eigen backend. Open https://aura.studiozes.nl (mits DNS en HTTPS gereed) op iPhone/Safari en voeg toe aan beginscherm.
 
 ## Ontwerp
+
+Het startscherm is een kijkadvies, geen meetdashboard. Het toont één indicatieve kijkindex, het actuele advies met onderbouwing in gewone taal, het beste lokale zichtvenster, een eventuele korte modelindicatie en kijkrichting. Beschikbaarheid en ouderdom van de gegevens blijven zichtbaar. Alleen bij beperkt zicht en een recente, duidelijk gunstigere weersverwachting op hetzelfde tijdstip kan een vaste routeplaats binnen 100 km als mogelijk alternatief verschijnen. Dit is geen rijadvies of voorspelde lokale aurora. De volledige bestaande meetgegevens, modellen, tijdlijn, bronnen, offline instellingen en waarnemingen staan onder Onderbouwing en instellingen. De verzamel- en beoordelingslogica (inclusief opslagformaten en waarnemingsversie 4) blijft behouden. 
 
 - **Nu:** recente FMI R-index en OVATION rond de huidige tijd (ook eerder opgehaalde modelruns die inmiddels geldig zijn). Meerdere R-stations binnen 650 km en maximaal 3° geschatte magnetische breedte worden vergeleken. Binnen 200 km en 2,5° mag een station de index beïnvloeden; een sterk station krijgt voorrang boven een rustiger station. Stations buiten 200 km leveren context, geen lokaal waargenomen aurora. Sterk signaal op vergelijkbare magnetische breedte en/of meerdere actieve stations kunnen reden zijn om even buiten te kijken, ook bij lage Kp. Afstand, magnetische breedte en meettijd staan in de verdieping.
 - **Regionale ontwikkeling:** alleen unieke tijdstempels, minimaal drie verschillende metingen over minstens tien minuten, zonder gaten groter dan tien minuten. Groei ten opzichte van lokale FMI-drempel is een heuristisch vroegsignaal, geen automatische substormdetectie. Magnetische breedte is een eenvoudige dipoolbenadering gebaseerd op WMM2025 (80,85° N, 72,76° W), niet het volledige AACGM-model.

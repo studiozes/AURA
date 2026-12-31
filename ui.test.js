@@ -14,6 +14,7 @@ class MockElement {
 function start(saved,opts={}){
  const nodes=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new MockElement()]));
  const hero=new MockElement(),storage=new Map(saved?[['aura-data-v3',JSON.stringify(saved)]]:[]);
+ if(opts.place!==undefined)storage.set('aura-place',String(opts.place));
  class Clock extends Date{static now(){return now;}}
  const dom={getElementById:id=>nodes[id],createElement:()=>new MockElement(),querySelector:()=>hero,documentElement:new MockElement(),hidden:false,addEventListener(){}};
  vm.runInNewContext(code,{AuraCore:C,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams});
@@ -60,4 +61,25 @@ test('online UI processes live-shaped FMI and ensemble fixtures, source failure 
  const saved=JSON.parse(storage.get('aura-data-v4'));assert.equal(saved.ensembleCache['0'].rows[0].clear,15);
  await nodes.watchToggle.events.click();assert.equal(nodes.watchToggle.textContent,'Stop kijkwacht');
  assert.equal(JSON.parse(storage.get('aura-data-v4')).snapshots.length,1);
+});
+
+test('KISS dashboard keeps technical details collapsed and honestly distinguishes unknown data',()=>{
+ const {nodes}=start();
+ assert.match(html,/<details class="panel depth" id="understanding">/);
+ assert.ok(html.indexOf('id="timeline"')>html.indexOf('id="understanding"'));
+ assert.ok(html.indexOf('id="sources"')>html.indexOf('id="understanding"'));
+ assert.equal(nodes.score.textContent,'–');
+ assert.equal(nodes.window.textContent,'Onbekend');
+ assert.match(nodes.momentSignal.textContent,/Geen actuele/);
+ assert.equal(nodes.placeAlternative.textContent,'');
+});
+test('weather-only alternative requires recent comparable weather at the same time and limited local visibility',()=>{
+ const forecast=(cloud,age)=>({fetched:now-age,rows:[{t:now,cloud,vis:10000,precip:0}]});
+ const saved={weather:{5:forecast(95,C.M),6:forecast(0,C.M)}};
+ const a=start(saved,{place:5}).nodes;
+ assert.match(a.placeAlternative.textContent,/Henningsvær/);
+ assert.match(a.placeAlternative.textContent,/Alleen weer vergeleken/);
+ assert.equal(a.score.textContent,'–');
+ assert.equal(start({weather:{5:forecast(95,C.M),6:forecast(0,4*C.H)}},{place:5}).nodes.placeAlternative.textContent,'');
+ assert.equal(start({weather:{5:forecast(0,C.M),6:forecast(0,C.M)}},{place:5}).nodes.placeAlternative.textContent,'');
 });

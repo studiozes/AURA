@@ -16,3 +16,49 @@
 .windowTag{white-space:normal;text-align:right;max-width:45%;line-height:1.2}.alternate{font-size:12px;border-left:2px solid var(--amber);padding-left:10px;margin:12px 0;color:var(--muted)}
 .timelineHead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;font-size:10px;color:var(--muted);margin:16px 0 0}.timelineHead span:last-child{text-align:right}.timeline{margin-top:5px}.hour{min-height:44px}.watch button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}#loadEnsemble{margin-top:9px}
 @media(max-width:390px){.hero{padding:17px;gap:10px}.ring{width:93px;height:93px}.ring span{font-size:34px}.hero h2{font-size:24px}.watch{padding:13px}.watch .secondary{padding:8px 10px;max-width:103px}.metric .label{font-size:10px}.metric strong{font-size:15px}}
+
+/* V5: one calm decision surface, technical depth only when requested. */
+.shell{max-width:640px}
+.top{padding-top:max(14px,env(safe-area-inset-top));padding-bottom:14px}
+.brand img{width:37px;height:37px}.brand{gap:9px}.brand h1{font-size:21px}
+.brand p{font-size:11px;margin-top:1px}
+.location{gap:8px}.location select{min-height:44px;font-size:22px;max-width:100%}
+.location label{font-size:11px;text-transform:none;letter-spacing:0}
+.status{font-size:12px;line-height:1.35;margin:5px 1px 12px}
+.briefing{overflow:hidden;border-radius:22px}
+.hero{padding:21px 19px;min-height:0;gap:12px;align-items:flex-start}
+.hero h2{font-size:clamp(25px,6.7vw,34px);line-height:1.08;letter-spacing:-.9px;margin:6px 0 9px}
+.hero p:not(.eyebrow){font-size:15px;line-height:1.4;color:var(--text)}
+.hero .eyebrow{font-size:11px;letter-spacing:1px}
+.hero[data-action=now]{border:0;box-shadow:none;background:color-mix(in srgb,var(--green) 6%,var(--panel))}
+.basis{margin-top:11px;display:grid;gap:3px;color:var(--muted);font-size:12px;line-height:1.4}
+.heroHint{margin:0}.hero .basis .heroHint{font-size:12px}
+.scoreWrap{min-width:65px;text-align:right;padding-top:18px}
+.ring{display:block;width:auto;height:auto;background:none;padding:0;border-radius:0;margin:0 0 2px}
+.ring>div{display:block;background:none;border-radius:0}
+.ring span{font-size:35px;letter-spacing:-1.6px;font-weight:650}.ring small{font-size:13px;margin-left:2px}
+.indexLabel{display:block;color:var(--muted);font-size:11px;line-height:1.35}
+.briefRow{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:15px 19px;border-top:1px solid var(--hair)}
+.briefRow h3{margin:1px 0 0;font-size:13px;font-weight:500;color:var(--muted)}
+.briefRow strong{display:block;font-size:18px;line-height:1.3;font-weight:650;letter-spacing:-.3px;overflow-wrap:anywhere}
+.briefRow p{font-size:13px;color:var(--muted);line-height:1.4;margin-top:3px}
+.briefRow p:empty,.watch p:empty{display:none}
+.watch{padding:12px 16px;margin:10px 0;gap:12px;box-shadow:none}
+.watch h2{font-size:15px;margin:0 0 2px;letter-spacing:-.2px}
+.watch p.small,.watch .fine{font-size:12px;line-height:1.35;margin:0}
+.watch p.fine:not(:empty){margin-top:3px}
+.watch .secondary{max-width:unset;padding:8px 11px;color:var(--accent)}
+.depth{padding:0 16px;margin-top:10px;box-shadow:none}
+.depth>summary{min-height:50px;display:flex;align-items:center;justify-content:space-between;font-size:14px;list-style:none;padding:12px 0}
+.depth>summary::-webkit-details-marker{display:none}
+.depth>summary::after{content:'';width:8px;height:8px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);margin-right:4px;margin-top:-4px}
+.depth[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+.depthContent{border-top:1px solid var(--hair);padding-bottom:10px}
+.depth .metric,.depth .next,.depth .forecast,.depth .details{box-shadow:none}
+.depth .forecast,.depth .details{padding:15px}
+.depth .fine{font-size:12px}
+.depth details summary{min-height:44px;display:list-item;padding:12px 0}
+.depth .timelineNote{min-height:2em}
+footer{padding-top:12px}
+@media(min-width:650px){.hero{padding:26px}.briefRow{padding:16px 26px;grid-template-columns:94px minmax(0,1fr)}.scoreWrap{min-width:82px}.ring span{font-size:40px}}
+@media(max-width:365px){.shell{padding-left:12px;padding-right:12px}.hero{padding:17px 15px;gap:8px}.briefRow{padding:13px 15px;grid-template-columns:65px minmax(0,1fr);gap:8px}.location select{font-size:19px}.scoreWrap{min-width:58px}.ring span{font-size:30px}}
