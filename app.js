@@ -157,9 +157,17 @@ function render(){
  const mag=solar.mag||(C.fresh(latestMag?.t,now,25*C.M)?latestMag:null),wind=solar.wind||(C.fresh(latestWind?.t,now,25*C.M)?latestWind:null),trend=solar.trend||C.solarTrend(solarHistory.mag,now);
  const assessment=C.assess(current,network,view,now,location),s=assessment.score;
  document.querySelector('.hero').dataset.action=assessment.title==='Ga nu kijken'?'now':'normal';set('headline',assessment.title);
- const plainAdvice=assessment.title==='Ga nu kijken'?network.discord||assessment.confidence==='Signalen spreken elkaar tegen'?'Signalen verschillen, maar kijk direct bij een heldere opening.':network.local?.level==='Sterk'?'Een sterk signaal in de buurt. Kijk nu bij een heldere hemel.':'Activiteit en zicht zijn gunstig. Kijk naar de hemel.':assessment.title==='Activiteit onbekend'&&location.lat>=65&&view.score>=.4?'Kijk bij helder zicht regelmatig zelf. De actuele activiteit is onbekend.':assessment.note;
- set('advice',plainAdvice);set('whyDetail',assessment.note);set('confidence',assessment.confidence+(hour.ensemble&&view.reason!=='daglicht'&&hour.ensemble.clear/hour.ensemble.n>=.25&&hour.ensemble.clear/hour.ensemble.n<.75?' · wolken onzeker':''));set('score',s??'–');
- $('ring').style.setProperty('--angle',36*(s??0)+'deg');$('ring').style.setProperty('--ring',s>=6?'var(--green)':s>=4?'var(--amber)':'var(--poor)');
+ let plainAdvice=assessment.note;
+ if(view.reason==='daglicht')plainAdvice='';
+ else if(assessment.title==='Ga nu kijken')plainAdvice=network.discord||assessment.confidence==='Signalen spreken elkaar tegen'?'Signalen verschillen. Kijk direct bij een heldere opening.':network.local?.level==='Sterk'?'Sterk signaal in de buurt. Kijk bij een heldere hemel.':'Activiteit en zicht zijn gunstig. Kijk naar de hemel.';
+ else if(assessment.title==='Activiteit onbekend'&&location.lat>=65&&view.score>=.4)plainAdvice='Kijk regelmatig bij helder zicht. Actuele activiteit onbekend.';
+ else if(assessment.confidence==='Regionaal vroegsignaal'&&assessment.title==='Kijk even buiten')plainAdvice='Activiteit in de regio. Kijk bij helder zicht.';
+ else if(assessment.confidence==='Regionaal vroegsignaal'&&assessment.title==='Zoek een heldere opening')plainAdvice='Activiteit in de regio, maar bewolking beperkt het zicht.';
+ const cloudUncertain=hour.ensemble&&view.reason!=='daglicht'&&hour.ensemble.clear/hour.ensemble.n>=.25&&hour.ensemble.clear/hour.ensemble.n<.75;
+ if(cloudUncertain&&!/bewolking|wolken/i.test(plainAdvice))plainAdvice+=' Bewolking onzeker.';
+ set('advice',plainAdvice);set('whyDetail',assessment.note);
+ set('confidence',assessment.confidence+(cloudUncertain?' · wolken onzeker':''));
+ set('score',s??'–');$('indexLine').hidden=view.reason==='daglicht'||!Number.isFinite(s);
  const tw=ovFresh&&weatherFresh?weatherData.find(r=>r.t===Math.floor(ov.forecast/C.H)*C.H):null;
  const tv=ovFresh?C.viewing(tw?.cloud??null,C.sunAltitude(ov.forecast,location.lat,location.lon),tw?.vis??null,tw?.precip??null):{score:null};
  const next=C.nextScore(ov,tv,now);const watch=C.watchSignal(assessment,network,view,next,solar,now);
@@ -171,8 +179,9 @@ function render(){
  const currDirection=current&&signal>=8&&current.nearbyDistance>70&&current.angle>=3?['N','NO','O','ZO','Z','ZW','W','NW'][Math.round(current.direction/45)%8]:null;
  set('eyeHint',view.reason==='daglicht'?'':network.local?.level==='Sterk'&&view.score>=.28?'Oogwaarneming mogelijk bij heldere hemel.':signal!==null&&signal>=8&&view.score>=.28?'Een camera kan ook zwakker licht zichtbaar maken.':'Geen optische bevestiging.');
  const directionNames={N:'noorden',NO:'noordoosten',O:'oosten',ZO:'zuidoosten',Z:'zuiden',ZW:'zuidwesten',W:'westen',NW:'noordwesten'};
- set('whereTitle',currDirection?'Kijk richting het '+directionNames[currDirection]:current&&current.overhead>=25?'Kijk ook boven je':'Donkere, open plek');
- set('lookDirection',currDirection?'Volgens het model, circa '+num(current.angle)+'° boven de horizon.':current&&current.overhead>=25?'Het model toont activiteit boven je locatie.':'Vrij zicht op de hemel; vermijd verlichting.');
+ const showDirection=view.reason!=='daglicht'&&currDirection,showOverhead=view.reason!=='daglicht'&&current&&current.overhead>=25;
+ set('whereTitle',showDirection?'Kijk richting het '+directionNames[currDirection]:showOverhead?'Kijk ook boven je':'Donkere plek met vrij zicht');
+ set('lookDirection',showDirection?'Modelrichting, circa '+num(current.angle)+'° boven de horizon.':showOverhead?'Modelindicatie boven je locatie.':'');
  set('activity',network.local?network.local.level:network.strong?'Regio sterk':network.active?'Regio actief':signal!==null?(signal>=55?'Sterk':signal>=25?'Verhoogd':signal>=8?'Licht':'Laag'):local?'Regio rustig':'–');
  set('activityNote',network.stations.length?network.stations.length+' station(s) · '+network.active+' actief · '+(network.local?num(network.local.d)+' km':num(network.stations[0].d)+' km verderop'):current?'Model · '+fmt(current.forecast):hp?'Hp30 '+num(hp.hp,1)+' · globaal':kp?'Kp '+num(kp.kp,1)+' · globaal':'Geen actuele bron');
  set('cloud',view.label);set('cloudNote',w?.cloud!=null?num(w.cloud)+'% wolken'+(w.low!=null?' · laag '+num(w.low)+'%':''):'Geen actueel weer');
@@ -197,8 +206,9 @@ function render(){
  set('alternate',alternate?'Mogelijke opklaring rond '+stamp(alternate.t)+' · '+alternate.ensemble.clear+' / '+alternate.ensemble.n+' heldere scenario’s; hoofdmodel bewolkt.':'');
  set('window',window?fmt(Math.max(now,window.start))+' – '+fmt(window.end):alternate?'Mogelijk rond '+fmt(alternate.t):!darkHours.length?'Te licht':nightWeather?'Geen duidelijk kijkmoment':'Onbekend');
  const uncertain=!!windowCert&&(windowCert.share<.75||windowCert.label==='Deels bekend');
- set('windowNote',nightDate+' · '+(window?(uncertain?'bewolking onzeker':'beste zicht verwacht')+(!weatherFresh?' · oudere weerdata':'')+'.':alternate?'Mogelijke opklaring, weermodellen verschillen.':!darkHours.length?'Geen voldoende duisternis.':nightWeather?'Hoofdverwachting biedt geen voldoende helder moment.':'Geen bruikbare weerverwachting.'));
- const shortSignal=next&&C.nightKey(next.t,location.tz)===tonight?'Rond '+fmt(next.t)+': '+next.label.toLowerCase()+(tv.reason==='daglicht'?', nog te licht':tv.score===null?', zicht onbekend':tv.score<.4?', beperkt zicht':'')+'.':'Activiteit vannacht nog onzeker.';
+ set('nightDate',nightDate);
+ set('windowNote',window?(uncertain?'Beste zicht · bewolking onzeker':'Beste zicht verwacht')+(!weatherFresh?' · oudere weerdata':'')+'.':alternate?'Mogelijke opklaring, weermodellen verschillen.':!darkHours.length?'Geen voldoende duisternis.':nightWeather?'Hoofdverwachting biedt geen voldoende helder moment.':'Geen bruikbare weerverwachting.');
+ const shortSignal=next&&C.nightKey(next.t,location.tz)===tonight?'Rond '+fmt(next.t)+': '+next.label.toLowerCase()+(tv.reason==='daglicht'?', nog te licht':tv.score===null?', zicht onbekend':tv.score<.4?', beperkt zicht':'')+'.':'Noorderlichtactiviteit nog onzeker.';
  set('momentSignal',watch.title==='Mogelijk gunstige zonnewind'&&C.nightKey(now,location.tz)===tonight?'Gunstig vroegsignaal; het tijdstip is onzeker.':shortSignal);
  const ens=$('ensembleRows');ens.replaceChildren();
  $('loadEnsemble').disabled=!navigator.onLine||ensembleMeta.state==='loading';
@@ -258,8 +268,9 @@ function render(){
  row(sources,'Open-Meteo · weer',weatherMeta.state==='loading'?'Ophalen…':weatherMeta.state==='error'?'Niet bereikbaar'+(weatherData?' · vorige data':''):weatherMeta.fetched?(weatherMeta.state==='stored'?'Opgeslagen ':'Opgehaald ')+stamp(weatherMeta.fetched):'Nog niet opgehaald','sourceRow');
  const limited=reduced();
  const activityTimes=[...network.stations.map(r=>r.t),current?.observed,ov?.observed].filter(Number.isFinite);
- const activityAge=activityTimes.length?'Activiteit '+age(Math.max(...activityTimes)):'Geen actuele activiteit';
- const weatherAge=weatherFresh?'weer '+age(weatherMeta.fetched):weatherPlanning?'ouder weer':'geen actueel weer';
+ const shortAge=t=>{const minutes=Math.max(0,Math.round((now-t)/C.M));return minutes===0?'zojuist':minutes+' min geleden';};
+ const activityAge=activityTimes.length?'Activiteit '+shortAge(Math.max(...activityTimes)):'Geen actuele activiteit';
+ const weatherAge=weatherFresh?'weer '+shortAge(weatherMeta.fetched):weatherPlanning?'ouder weer':'geen actueel weer';
  set('status',(!navigator.onLine?'Offline · ':limited?'Databesparing · ':refreshing?'Ophalen… · ':'')+activityAge+' · '+weatherAge);
  const near=$('nearby');near.replaceChildren();
  const candidates=places.filter(p=>p!==location).map(p=>({p,d:C.dist(location.lat,location.lon,p.lat,p.lon)})).filter(x=>x.d<=300).map(x=>{

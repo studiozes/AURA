@@ -98,7 +98,20 @@ test('morning shows upcoming night and never last night’s clearer hours',()=>{
  const recent={weather:{8:{fetched:morning-C.M,rows}}};
  const planned=start(recent,{now:morning}).nodes;
  assert.equal(planned.window.textContent,'18:00 – 21:00');
- assert.match(planned.windowNote.textContent,/31 dec.*1 jan/);
+ assert.match(planned.nightDate.textContent,/31 dec.*1 jan/);
  const earlyOnly={weather:{8:{fetched:morning-C.M,rows:rows.slice(0,3)}}};
  assert.equal(start(earlyOnly,{now:morning}).nodes.window.textContent,'Onbekend');
+});
+
+test('main view hides advanced controls and an uninformative daylight or unavailable index',()=>{
+ const detail=html.indexOf('id="understanding"');
+ for(const id of ['watchToggle','theme','confidence','timeline','sources','observe','pack','compare','lowData']){
+  assert.ok(html.indexOf('id="'+id+'"')>detail,id+' is only available in details');
+ }
+ const morning=Date.parse('2026-12-31T10:00:00Z');
+ const day=start(undefined,{now:morning}).nodes;
+ assert.equal(day.headline.textContent,'Te licht');
+ assert.equal(day.indexLine.hidden,true);
+ assert.equal(day.advice.textContent,'');
+ assert.equal(start().nodes.indexLine.hidden,true);
 });
