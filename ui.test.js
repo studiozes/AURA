@@ -15,9 +15,11 @@ function start(saved,opts={}){
  const nodes=Object.fromEntries([...html.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new MockElement()]));
  const hero=new MockElement(),storage=new Map(saved?[['aura-data-v3',JSON.stringify(saved)]]:[]);
  if(opts.place!==undefined)storage.set('aura-place',String(opts.place));
- class Clock extends Date{static now(){return now;}}
+ class Clock extends Date{static now(){return opts.now??now;}}
  const dom={getElementById:id=>nodes[id],createElement:()=>new MockElement(),querySelector:()=>hero,documentElement:new MockElement(),hidden:false,addEventListener(){}};
- vm.runInNewContext(code,{AuraCore:C,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams});
+ const context={AuraCore:C,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams};
+ const browserLocation=Object.freeze({href:'https://aura.studiozes.nl/'});Object.defineProperty(context,'location',{value:browserLocation,configurable:false,writable:false});
+ vm.runInNewContext(code,context);assert.equal(context.location,browserLocation);
  return {nodes,hero,storage};
 }
 test('offline first launch renders without source data and never invents activity score',()=>{
@@ -26,7 +28,7 @@ test('offline first launch renders without source data and never invents activit
 test('offline retained weather and active nearby station produce immediate viewing advice; log stays local',()=>{
  const stamp=new Date(now-C.M).toISOString();
  const saved={data:{regional:{data:{TRO:{Station:'Tromsø',Time:stamp,'Geographic latitude':69.65,'Geographic longitude':18.95,'R-index':99,'Limit value lower':20,'Limit value higher':40}}}},meta:{regional:{fetched:now-C.M}},weather:{0:{fetched:now-C.M,rows:[{t:now,cloud:0,low:0,mid:0,high:0,vis:10000,precip:0}]}}};
- const {nodes,hero,storage}=start(saved);assert.equal(nodes.headline.textContent,'Ga nu kijken');assert.equal(hero.dataset.action,'now');assert.ok(nodes.score.textContent>=7);
+ const {nodes,hero,storage}=start(saved,{place:0});assert.equal(nodes.headline.textContent,'Ga nu kijken');assert.equal(hero.dataset.action,'now');assert.ok(nodes.score.textContent>=7);
  nodes.observe.value='Met het oog gezien';nodes.observe.events.change();assert.equal(JSON.parse(storage.get('aura-data-v4')).observations[0].kind,'Met het oog gezien');
 });
 test('migrated local observation records source snapshot and foreground controls render offline',()=>{
@@ -51,7 +53,7 @@ test('online UI processes live-shaped FMI and ensemble fixtures, source failure 
   const body=url.includes('ensemble-api')?ensemble:url.includes('api.open-meteo')?weather:url.includes('r_index_latest')?regional:null;
   return {ok:body!==null,status:503,json:async()=>body,text:async()=>''};
  };
- const {nodes,storage}=start(undefined,{online:true,fetch});
+ const {nodes,storage}=start(undefined,{online:true,fetch,place:0});
  for(let i=0;i<30&&nodes.refresh.disabled;i++)await new Promise(r=>setImmediate(r));
  assert.equal(nodes.refresh.disabled,false);
  assert.equal(nodes.headline.textContent,'Ga nu kijken');
@@ -70,7 +72,7 @@ test('KISS dashboard keeps technical details collapsed and honestly distinguishe
  assert.ok(html.indexOf('id="sources"')>html.indexOf('id="understanding"'));
  assert.equal(nodes.score.textContent,'–');
  assert.equal(nodes.window.textContent,'Onbekend');
- assert.match(nodes.momentSignal.textContent,/Geen actuele/);
+ assert.match(nodes.momentSignal.textContent,/onzeker/);
  assert.equal(nodes.placeAlternative.textContent,'');
 });
 test('weather-only alternative requires recent comparable weather at the same time and limited local visibility',()=>{
@@ -82,4 +84,21 @@ test('weather-only alternative requires recent comparable weather at the same ti
  assert.equal(a.score.textContent,'–');
  assert.equal(start({weather:{5:forecast(95,C.M),6:forecast(0,4*C.H)}},{place:5}).nodes.placeAlternative.textContent,'');
  assert.equal(start({weather:{5:forecast(0,C.M),6:forecast(0,C.M)}},{place:5}).nodes.placeAlternative.textContent,'');
+});
+
+test('Alta is the default when no explicit place is saved; saved locations are preserved',()=>{
+ const first=start().nodes;
+ assert.equal(first.place.children.find(o=>o.value===first.place.value).textContent,'Alta');
+ assert.equal(start(undefined,{place:0}).nodes.place.value,'0');
+ assert.equal(start(undefined,{place:99}).nodes.place.value,first.place.value);
+});
+test('morning shows upcoming night and never last night’s clearer hours',()=>{
+ const morning=Date.parse('2026-12-31T05:00:00Z');
+ const rows=Array.from({length:36},(_,i)=>({t:morning+i*C.H,cloud:i<3||i>=12&&i<15?0:100,vis:10000,precip:0}));
+ const recent={weather:{8:{fetched:morning-C.M,rows}}};
+ const planned=start(recent,{now:morning}).nodes;
+ assert.equal(planned.window.textContent,'18:00 – 21:00');
+ assert.match(planned.windowNote.textContent,/31 dec.*1 jan/);
+ const earlyOnly={weather:{8:{fetched:morning-C.M,rows:rows.slice(0,3)}}};
+ assert.equal(start(earlyOnly,{now:morning}).nodes.window.textContent,'Onbekend');
 });

@@ -1,3 +1,4 @@
+(() => {
 'use strict';
 const C=AuraCore, $=id=>document.getElementById(id);
 const places=[
@@ -17,7 +18,8 @@ const feeds={
  outlook45:{name:'NOAA · 45 dagen (Ap)',url:noaa+'json/45-day-forecast.json',interval:12*C.H},
  outlook:{name:'NOAA · 27 dagen',url:noaa+'text/27-day-outlook.txt',interval:6*C.H,text:true}
 };
-const data={},meta={},weatherCache={},ensembleCache={};let ovalCache={},location=places[0],weatherData=null,weatherMeta={},generation=0,refreshing=false,gpsLoc=null,weatherController=null,storageOK=true,slowUntil=0,packing=false,packNote='',compareData=null,compareLoading=false,compareNote='',solarHistory={mag:[],wind:[]},ovalHistory=[],observations=[],regionalHistory=[],ensembleData=null,ensembleMeta={},ensembleController=null,watching=false,watchPermission='visual',lastAlert=null,lastSnapshot=null,snapshots=[];
+const defaultPlace=places.findIndex(p=>p.name==='Alta');
+const data={},meta={},weatherCache={},ensembleCache={};let ovalCache={},location=places[defaultPlace],weatherData=null,weatherMeta={},generation=0,refreshing=false,gpsLoc=null,weatherController=null,storageOK=true,slowUntil=0,packing=false,packNote='',compareData=null,compareLoading=false,compareNote='',solarHistory={mag:[],wind:[]},ovalHistory=[],observations=[],regionalHistory=[],ensembleData=null,ensembleMeta={},ensembleController=null,watching=false,watchPermission='visual',lastAlert=null,lastSnapshot=null,snapshots=[];
 function pref(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v);}catch{storageOK=false;}}
 function hydrate(){try{const saved=JSON.parse(pref('aura-data-v4')||pref('aura-data-v3')||pref('aura-data-v2')||'{}');Object.assign(data,saved.data||{});Object.assign(meta,saved.meta||{});Object.assign(weatherCache,saved.weather||{});solarHistory=saved.solarHistory||solarHistory;ovalHistory=C.rememberOval(saved.ovalHistory,data.oval,Date.now());observations=saved.observations||[];regionalHistory=C.mergeRegional(saved.regionalHistory,data.regional,Date.now());Object.assign(ensembleCache,saved.ensembleCache||{});snapshots=saved.snapshots||[];for(const m of Object.values(meta))m.state='stored';}catch{storageOK=false;}}
 function persist(){try{const clean=Object.fromEntries(Object.entries(meta).filter(([,m])=>m.fetched).map(([k,m])=>[k,{fetched:m.fetched}]));localStorage.setItem('aura-data-v4',JSON.stringify({data,meta:clean,weather:weatherCache,solarHistory,ovalHistory,observations,regionalHistory,ensembleCache,snapshots}));localStorage.removeItem('aura-data-v3');localStorage.removeItem('aura-data-v2');storageOK=true;}catch{storageOK=false;}}
@@ -184,17 +186,20 @@ function render(){
  const sample={version:4,t:now,place:location===gpsLoc?'GPS (coördinaten niet bewaard)':location.name,score:Number.isFinite(s)?s:null,tier:watch.tier,advice:assessment.title,sun:Math.round(nowSun*10)/10,cloud:w?.cloud??null,low:w?.low??null,visibility:w?.vis??null,model:current?{t:current.forecast,observed:current.observed,overhead:current.overhead,nearby:current.nearby}:null,weatherFetched:weatherMeta.fetched??null,stations:network.stations.map(r=>({id:r.id,t:r.t,d:Math.round(r.d),v:r.v,lo:r.lo,hi:r.hi,rising:r.rising})),ensemble:hour.ensemble??null,bz:mag?.bz??null};
  lastSnapshot=sample;
  if(watching&&navigator.onLine&&!document.hidden)handleWatch(watch,sample,now);
- const tonight=C.nightKey(now,location.tz);const remaining=next24.filter(r=>C.nightKey(r.t,location.tz)===tonight);const following=next24.filter(r=>C.nightKey(r.t,location.tz)!==tonight);const window=C.bestWindow(remaining)||C.bestWindow(following);
- 
- const windowCert=C.windowConfidence(window,next24),alternate=C.alternativeWindow(remaining)||C.alternativeWindow(following);
+ // Plan the upcoming local evening/night, rather than selecting the tail of last night in the morning.
+ const tonight=C.nightKey(now,location.tz,true);
+ const nightRows=rows.filter(r=>C.nightKey(r.t,location.tz)===tonight);
+ const darkHours=nightRows.filter(r=>r.sun<=-6),nightWeather=darkHours.some(r=>r.w?.cloud!=null);
+ const window=C.bestWindow(nightRows),windowCert=C.windowConfidence(window,nightRows),alternate=C.alternativeWindow(nightRows);
+ const nightStart=Date.parse(tonight+'T12:00:00Z'),nightFormat=new Intl.DateTimeFormat('nl-NL',{timeZone:'UTC',day:'numeric',month:'short'});
+ const nightDate=nightFormat.format(nightStart)+' / '+nightFormat.format(nightStart+24*C.H);
  set('windowBadge',window?windowCert?windowCert.label:window.mean>=.7?'Goed zicht':'Redelijk zicht':'–');
  set('alternate',alternate?'Mogelijke opklaring rond '+stamp(alternate.t)+' · '+alternate.ensemble.clear+' / '+alternate.ensemble.n+' heldere scenario’s; hoofdmodel bewolkt.':'');
- set('window',window?fmt(Math.max(now,window.start))+' – '+fmt(window.end):alternate?'Mogelijk rond '+fmt(alternate.t):weatherPlanning?'Geen duidelijk kijkmoment':'Onbekend');
- const windowDate=window?fmt(Math.max(now,window.start),{weekday:'short',day:'numeric',month:'short'}):'';
+ set('window',window?fmt(Math.max(now,window.start))+' – '+fmt(window.end):alternate?'Mogelijk rond '+fmt(alternate.t):!darkHours.length?'Te licht':nightWeather?'Geen duidelijk kijkmoment':'Onbekend');
  const uncertain=!!windowCert&&(windowCert.share<.75||windowCert.label==='Deels bekend');
- set('windowNote',window?windowDate+' · '+(uncertain?'bewolking onzeker':'beste zicht verwacht')+(!weatherFresh?' · oudere weerdata':'')+'. Activiteit onzeker.':alternate?'Mogelijke opklaring, weermodellen verschillen.':weatherPlanning?'Geen voldoende helder en donker moment binnen 24 uur.':'Geen bruikbare weerverwachting.');
- const shortSignal=next?'Rond '+fmt(next.t)+': '+next.label.toLowerCase()+(tv.reason==='daglicht'?', nog te licht':tv.score===null?', zicht onbekend':tv.score<.4?', beperkt zicht':'')+'.': 'Geen actuele aurora-modelverwachting.';
- set('momentSignal',watch.title==='Mogelijk gunstige zonnewind'?'Gunstig vroegsignaal; het tijdstip is onzeker.':shortSignal);
+ set('windowNote',nightDate+' · '+(window?(uncertain?'bewolking onzeker':'beste zicht verwacht')+(!weatherFresh?' · oudere weerdata':'')+'.':alternate?'Mogelijke opklaring, weermodellen verschillen.':!darkHours.length?'Geen voldoende duisternis.':nightWeather?'Hoofdverwachting biedt geen voldoende helder moment.':'Geen bruikbare weerverwachting.'));
+ const shortSignal=next&&C.nightKey(next.t,location.tz)===tonight?'Rond '+fmt(next.t)+': '+next.label.toLowerCase()+(tv.reason==='daglicht'?', nog te licht':tv.score===null?', zicht onbekend':tv.score<.4?', beperkt zicht':'')+'.':'Activiteit vannacht nog onzeker.';
+ set('momentSignal',watch.title==='Mogelijk gunstige zonnewind'&&C.nightKey(now,location.tz)===tonight?'Gunstig vroegsignaal; het tijdstip is onzeker.':shortSignal);
  const ens=$('ensembleRows');ens.replaceChildren();
  $('loadEnsemble').disabled=!navigator.onLine||ensembleMeta.state==='loading';
  set('ensembleStatus',ensembleMeta.state==='loading'?'Scenario’s ophalen…':ensembleMeta.state==='error'?'Niet bereikbaar'+(ensembleData?' · eerdere scenario’s bewaard':''):C.fresh(ensembleMeta.fetched,now,12*C.H)?'Opgehaald '+stamp(ensembleMeta.fetched)+' · DWD ICON-EPS wereldwijd':'Nog geen bruikbare scenario’s');
@@ -297,7 +302,10 @@ async function handleWatch(alert,sample,now){
  }catch{watchPermission='visual';set('watchState','Actief · alleen visueel (meldingen niet beschikbaar)');}
 }
 places.forEach((p,i)=>{const o=el('option',p.name);o.value=String(i);$('place').append(o);});
-hydrate();$('lowData').checked=pref('aura-low-data')==='1';const saved=Number(pref('aura-place'));if(Number.isInteger(saved)&&places[saved]){$('place').value=String(saved);location=places[saved];}
+hydrate();$('lowData').checked=pref('aura-low-data')==='1';
+const savedPlace=pref('aura-place'),saved=savedPlace===null||savedPlace===undefined||savedPlace.trim()===''?defaultPlace:Number(savedPlace);
+const initial=Number.isInteger(saved)&&places[saved]?saved:defaultPlace;
+$('place').value=String(initial);location=places[initial];
 loadLocal();set('locmeta',num(location.lat,2)+'° N · '+num(location.lon,2)+'° O · '+location.tz.split('/').at(-1));
 $('place').addEventListener('change',()=>{const v=$('place').value;if(v==='gps')choose(gpsLoc);else{pref('aura-place',v);choose(places[Number(v)]);}});
 $('gps').addEventListener('click',()=>{
@@ -323,3 +331,4 @@ $('observe').addEventListener('change',()=>{const kind=$('observe').value;if(!ki
 $('exportObs').addEventListener('click',()=>{const url=URL.createObjectURL(new Blob([JSON.stringify({version:4,observations,snapshots,validation:C.evaluateObservations(observations)},null,2)],{type:'application/json'}));const a=el('a');a.href=url;a.download='aura-waarnemingen.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
 render();refresh();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();

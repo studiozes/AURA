@@ -252,10 +252,10 @@ function hp30(raw,now){
  if(!Array.isArray(raw?.datetime)||!Array.isArray(raw?.Hp30))return [];
  return raw.datetime.map((v,i)=>({t:time(v),hp:range(raw.Hp30[i],0,30),status:String(raw.status?.[i]??'')})).filter(r=>r.t!==null&&r.hp!==null&&r.t+30*M<=now&&fresh(r.t,now,3*H)).sort((a,b)=>a.t-b.t);
 }
-function nightKey(t,tz){
+function nightKey(t,tz,upcoming=false){
  const parts=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',hourCycle:'h23'}).formatToParts(t);
  const f=Object.fromEntries(parts.map(p=>[p.type,p.value]));
- return new Date(Date.UTC(+f.year,+f.month-1,+f.day-(+f.hour<12?1:0))).toISOString().slice(0,10);
+ return new Date(Date.UTC(+f.year,+f.month-1,+f.day-(!upcoming&&+f.hour<12?1:0))).toISOString().slice(0,10);
 }
 // Low precision astronomical moon position, for orientation only.
 function moon(t,lat,lon){
