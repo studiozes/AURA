@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const C=require('./core.js'),R=require('./route.js');
-const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app.js','utf8');
+const C=require('./core-v7.1.js'),R=require('./route-v7.1.js');
+const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app-v7.1.js','utf8');
 const now=Date.parse('2027-01-21T20:00:00Z');
 class MockElement {
  constructor(){this.textContent='';this.value='';this.checked=false;this.children=[];this.dataset={};this.style={setProperty(){}};this.events={};}
@@ -85,7 +85,7 @@ test('weather-only alternative requires recent comparable weather at the same ti
 
 test('Alta is the default when no explicit place is saved; saved locations are preserved',()=>{
  const first=start().nodes;
- assert.equal(first.place.children.find(o=>o.value===first.place.value).textContent,'Alta');
+ assert.equal(first.place.children.find(o=>o.value===first.place.value).textContent,'Alta');assert.equal(first.placeName.textContent,'Alta');
  assert.equal(start(undefined,{place:0}).nodes.place.value,'0');
  assert.equal(start(undefined,{place:99}).nodes.place.value,first.place.value);
 });
@@ -149,4 +149,16 @@ test('successful route sync uses the new published NORD plan and retains the cur
  assert.ok(labels.includes('Bodø')&&labels.includes('Alta'));
  assert.ok(!labels.includes('Lakselv'));
  assert.ok(storage.has('aura-route-v1'));
+});
+
+test('native place selector has a synchronized visual label and legacy loader does not crash on stale pages',()=>{
+ const {nodes}=start();nodes.place.value='0';nodes.place.events.change();
+ assert.equal(nodes.placeName.textContent,'Tromsø');
+ assert.match(html,/<select id="place"><\/select>/);
+ assert.match(html,/<div class="placeDisplay" aria-hidden="true">/);
+ const legacyCode=fs.readFileSync(__dirname+'/app.js','utf8');
+ const old={status:new MockElement(),headline:new MockElement(),refresh:new MockElement()};
+ vm.runInNewContext(legacyCode,{document:{getElementById:id=>old[id]},navigator:{onLine:false},window:{location:{reload(){}}}});
+ assert.match(old.status.textContent,/online/);
+ assert.equal(typeof old.refresh.events.click,'function');
 });

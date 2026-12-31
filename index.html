@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101114"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="AURA"><meta name="description" content="AURA, locatiegerichte noorderlichtmonitor voor Scandinavië.">
-<title>AURA · Noorderlicht</title><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style.css?v=7">
-<script defer src="core.js?v=7"></script><script defer src="route.js?v=7"></script><script defer src="app.js?v=7"></script>
+<title>AURA · Noorderlicht</title><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="style-v7.1.css">
+<script defer src="core-v7.1.js"></script><script defer src="route-v7.1.js"></script><script defer src="app-v7.1.js"></script>
 </head>
 <body>
 <header class="shell top">
@@ -14,7 +14,11 @@
 </header>
 <main class="shell">
   <div class="location">
-    <div><label for="place" class="sr-only">Locatie</label><select id="place"></select></div>
+    <div class="placeControl">
+      <label for="place" class="sr-only">Kies een reisplaats</label>
+      <div class="placeDisplay" aria-hidden="true"><span id="placeName">Alta</span><span class="placeChevron"></span></div>
+      <select id="place"></select>
+    </div>
     <button id="gps" class="secondary locationButton">Mijn locatie</button>
   </div>
   <section class="panel briefing" aria-label="Kijkadvies">
@@ -63,5 +67,5 @@
       
     </div>
   </details>
-  <footer>AURA v7 <span>·</span> <a href="https://studiozes.github.io/nord/">NORD ↗</a></footer>
+  <footer>AURA v7.1 <span>·</span> <a href="https://studiozes.github.io/nord/">NORD ↗</a></footer>
 </main></body></html>
