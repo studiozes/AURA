@@ -1,0 +1,87 @@
+/* Public social signals are explicitly unverified and never enter the aurora index. */
+(function(root){
+'use strict';
+const M=60000, MAX_AGE=90*M, INTERVAL=5*M;
+const GROUPS=[['aurora','northernlights','auroraborealis','nordlys'],['norrsken','revontulet','noorderlicht','polarlys']];
+const normalize=s=>String(s??'').toLowerCase().replace(/ø/g,'o').replace(/æ/g,'ae').replace(/ß/g,'ss').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+const contains=(text,word)=>(' '+text+' ').includes(' '+normalize(word)+' ');
+const aliases={tromso:['Tromsø','Tromso','Tromsö'],noordkaap:['Noordkaap','Nordkapp','North Cape'],henningsvaer:['Henningsvær','Henningsvaer'],svolvaer:['Svolvær','Svolvaer'],goteborg:['Göteborg','Gothenburg'],moirana:['Mo i Rana','Moirana']};
+const ambiguous=new Set(['alta','reine','kiel','rana','stockholm','a']);
+const localContext=/\b(norway|norge|norwegen|noorwegen|finnmark|lofoten|nordland|troms|nordkapp|sweden|sverige|schweden|zweden|finland|suomi|lapland|lappland|germany|deutschland|duitsland|schleswig)\b/;
+const aurora=/\b(aurora(?: borealis)?|auroraborealis|northern lights|northernlights|nordlys|polarlys|revontulet|norrsken|noorderlicht|polarlicht|nordlicht)\b/;
+const oldOrForecast=/\b(forecast|predicted|prediction|expected|warning|watch issued|alert|possible tonight|chance of|yesterday|last night|last week|last year|throwback|archive|archief|gisteren|vorige nacht|i gar|i natt til|igarkvall|arkiv|booking|book now|tour package|stock photo)\b/;
+const negative=/\b(no aurora|no northern lights|not aurora|not the aurora|geen noorderlicht|ingen nordlys|kein nordlicht)\b/;
+function urls(){return GROUPS.map(([first,...rest])=>{const p=new URLSearchParams({only_media:'true',limit:'25'});rest.forEach(t=>p.append('any[]',t));return 'https://mastodon.social/api/v1/timelines/tag/'+first+'?'+p;});}
+function plain(s){return String(s??'').replace(/<[^>]*>/g,' ').replace(/&(?:amp|nbsp|lt|gt|quot|#39);/gi,' ').slice(0,4000);}
+function safeLink(s){try{const u=new URL(String(s));return u.protocol==='https:'&&!u.username&&!u.password&&u.hostname.includes('.')&&u.pathname!=='/'?u.href:null;}catch{return null;}}
+function posts(raw,now){
+ if(!Array.isArray(raw))throw Error('Onverwacht sociaal bronformaat');
+ return raw.flatMap(p=>{
+  const t=Date.parse(p?.created_at),url=safeLink(p?.url||p?.uri);
+  if(!url||!Number.isFinite(t)||t>now+M||now-t>MAX_AGE||p.visibility!=='public'||p.reblog||p.account?.bot||p.sensitive||p.spoiler_text)return [];
+  const photos=Array.isArray(p.media_attachments)?p.media_attachments.filter(x=>x.type==='image'):[];if(!photos.length)return [];
+  const text=normalize([plain(p.content),...photos.map(x=>plain(x.description)),...(Array.isArray(p.tags)?p.tags.map(x=>x.name):[])].join(' '));
+  if(!aurora.test(text)||oldOrForecast.test(text)||negative.test(text))return [];
+  return [{url,t,text,source:'Mastodon'}];
+ });
+}
+function flickr(raw,now){
+ if(!Array.isArray(raw?.items))throw Error('Onverwacht Flickr-formaat');
+ return raw.items.flatMap(p=>{
+  const t=Date.parse(p?.published),taken=Date.parse(p?.date_taken),url=safeLink(p?.link);
+  if(!url||new URL(url).hostname!=='www.flickr.com'||!p.media?.m||!Number.isFinite(t)||!Number.isFinite(taken)||t>now+M||taken>now+M||now-t>MAX_AGE||now-taken>MAX_AGE)return [];
+  const text=normalize([plain(p.title),plain(p.description),plain(p.tags)].join(' '));
+  if(!aurora.test(text)||oldOrForecast.test(text)||negative.test(text)||/\b(timelapse|cosplay|illustration|ai generated)\b/.test(text))return [];
+  return [{url,t,text,source:'Flickr'}];
+ });
+}
+function placeAliases(name){const n=normalize(name).replace(/ /g,'');return [name.split(' · ')[0],...(aliases[n]||[])].filter(x=>normalize(x).length>=3);}
+function matches(post,p){
+ if(Array.isArray(post.places))return post.places.some(n=>normalize(n)===normalize(p.name));
+ return placeAliases(p.name).some(a=>contains(post.text,a)&&(!ambiguous.has(normalize(a))||localContext.test(post.text)));
+}
+function nearby(location,places,distance){
+ if(!location)return [];
+ const all=[...places,...(location.name==='Mijn locatie'?[]:[location])], seen=new Set();
+ return all.flatMap(p=>{
+  if(!p?.name||!Number.isFinite(p.lat)||!Number.isFinite(p.lon))return [];
+  const km=distance(location.lat,location.lon,p.lat,p.lon),key=normalize(p.name);
+  if(km>125||!Number.isFinite(km)||seen.has(key))return [];
+  seen.add(key);return [{p,km}];
+ }).sort((a,b)=>a.km-b.km);
+}
+function relevant(list,location,places,distance,now){
+ const local=nearby(location,places,distance),seen=new Set();
+ return list.filter(p=>p.t<=now+M&&now-p.t<=MAX_AGE).sort((a,b)=>b.t-a.t).flatMap(post=>{
+  if(seen.has(post.url))return [];const found=local.find(x=>matches(post,x.p));if(!found)return [];
+  seen.add(post.url);return [{url:post.url,t:post.t,source:post.source,place:found.p.name,km:Math.round(found.km)}];
+ }).slice(0,3);
+}
+function xSearch(location,places,distance){
+ const p=nearby(location,places,distance)[0]?.p;if(!p)return null;
+ const names=[...new Set(placeAliases(p.name).filter(s=>!/[()"\\]/.test(s)))];if(!names.length)return null;
+ const q='(#northernlights OR #auroraborealis OR #nordlys OR #noorderlicht OR aurora OR norrsken OR revontulet) ('+names.map(n=>'"'+n+'"').join(' OR ')+') has:images -is:retweet';
+ return 'https://x.com/search?'+new URLSearchParams({q,src:'typed_query',f:'live'});
+}
+function publish(list,catalog,scannedAt,sources){
+ const seen=new Set(),reports=[];
+ for(const p of list.sort((a,b)=>b.t-a.t)){
+  if(seen.has(p.url)||scannedAt-p.t>MAX_AGE)continue;
+  const places=[...new Set(catalog.filter(x=>matches(p,x)).map(x=>x.name))];
+  if(places.length){seen.add(p.url);reports.push({url:p.url,t:p.t,source:p.source,places});}
+ }
+ return {version:1,scannedAt,sources,reports:reports.slice(0,30)};
+}
+function readSnapshot(raw,now){
+ if(raw?.version!==1||!Number.isFinite(raw.scannedAt)||raw.scannedAt>now+5*M||!Array.isArray(raw.reports)||!raw.sources||typeof raw.sources!=='object')throw Error('Onverwacht fotomeldingenbestand');
+ const sources=Object.fromEntries(['Mastodon','Flickr'].map(k=>[k,['ok','partial','error'].includes(raw.sources[k])?raw.sources[k]:'error']));
+ const reports=raw.reports.slice(0,30).flatMap(p=>{const url=safeLink(p?.url);
+  if(!url||!['Mastodon','Flickr'].includes(p.source)||!Number.isFinite(p.t)||p.t>now+M||now-p.t>MAX_AGE||!Array.isArray(p.places))return [];
+  const places=p.places.filter(n=>typeof n==='string'&&n.length<=120).slice(0,20);
+  return places.length?[{url,t:p.t,source:p.source,places}]:[];
+ });
+ return {scannedAt:raw.scannedAt,sources,reports};
+}
+const api={M,MAX_AGE,INTERVAL,urls,posts,flickr,relevant,publish,readSnapshot,xSearch};
+if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.AuraSocial=api;
+})(typeof globalThis!=='undefined'?globalThis:this);

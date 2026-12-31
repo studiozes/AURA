@@ -1,0 +1,41 @@
+name: AURA photo signals
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/social-scan.yml'
+      - 'scripts/scan-social.cjs'
+      - 'social-v7.2.js'
+permissions:
+  contents: write
+concurrency:
+  group: aura-social-scan
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+      - name: Scan public photo metadata
+        run: node scripts/scan-social.cjs /tmp/social.json
+      - name: Publish compact snapshot on dedicated data branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          ref=refs/heads/aura-social-cache
+          previous=$(git ls-remote origin "$ref" | cut -f1)
+          # Never rewrite a user branch; this dedicated branch contains only the generated snapshot.
+          if [ -n "$previous" ]; then
+            git fetch --no-tags --depth=1 origin "$ref"
+            [ "$(git ls-tree --name-only FETCH_HEAD)" = "social.json" ]
+          fi
+          blob=$(git hash-object -w /tmp/social.json)
+          tree=$(printf '100644 blob %s\tsocial.json\n' "$blob" | git mktree)
+          commit=$(printf 'AURA transient public photo signals\n' | git commit-tree "$tree")
+          git push --force-with-lease="$ref:$previous" origin "$commit:$ref"

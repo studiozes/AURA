@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
-const C=require('./core-v7.1.js'),R=require('./route-v7.1.js');
-const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app-v7.1.js','utf8');
+const C=require('./core-v7.1.js'),R=require('./route-v7.1.js'),S=require('./social-v7.2.js');
+const html=fs.readFileSync(__dirname+'/index.html','utf8'),code=fs.readFileSync(__dirname+'/app-v7.2.js','utf8');
 const now=Date.parse('2027-01-21T20:00:00Z');
 class MockElement {
  constructor(){this.textContent='';this.value='';this.checked=false;this.children=[];this.dataset={};this.style={setProperty(){}};this.events={};}
@@ -17,7 +17,7 @@ function start(saved,opts={}){
  if(opts.place!==undefined)storage.set('aura-place',String(opts.place));
  class Clock extends Date{static now(){return opts.now??now;}}
  const dom={getElementById:id=>nodes[id],createElement:()=>new MockElement(),querySelector:()=>hero,documentElement:new MockElement(),hidden:false,addEventListener(){}};
- const context={AuraCore:C,AuraRoute:R,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams};
+ const context={AuraCore:C,AuraRoute:R,AuraSocial:S,document:dom,Date:Clock,navigator:{onLine:!!opts.online},fetch:opts.fetch,Intl,localStorage:{getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},window:{addEventListener(){}},setInterval(){},setTimeout,clearTimeout,AbortController,URL,URLSearchParams};
  const browserLocation=Object.freeze({href:'https://aura.studiozes.nl/'});Object.defineProperty(context,'location',{value:browserLocation,configurable:false,writable:false});
  vm.runInNewContext(code,context);assert.equal(context.location,browserLocation);
  return {nodes,hero,storage};
@@ -161,4 +161,22 @@ test('native place selector has a synchronized visual label and legacy loader do
  vm.runInNewContext(legacyCode,{document:{getElementById:id=>old[id]},navigator:{onLine:false},window:{location:{reload(){}}}});
  assert.match(old.status.textContent,/online/);
  assert.equal(typeof old.refresh.events.click,'function');
+});
+
+test('social signals stay hidden with no data; X search is in the collapsed detail',()=>{
+ const {nodes}=start();assert.equal(nodes.socialRow.hidden,true);
+ assert.match(nodes.socialStatus.textContent,/Offline/);
+ assert.ok(html.indexOf('id="socialX"')>html.indexOf('id="understanding"'));
+ assert.equal(new URL(nodes.socialX.href).hostname,'x.com');
+});
+test('matching recent social photo appears as an unverified separate signal, never alters index',async()=>{
+ const fetch=async url=>{
+  if(url.includes('aura-social-cache/social.json'))return {ok:true,json:async()=>({version:1,scannedAt:now,sources:{Mastodon:'ok',Flickr:'ok'},reports:[{url:'https://mastodon.social/@example/123',t:now-8*C.M,source:'Mastodon',places:['Tromsø']}]})};
+  return {ok:false,status:503};
+ };
+ const {nodes}=start(undefined,{online:true,fetch,place:0});
+ for(let i=0;i<60&&nodes.socialRow.hidden!==false;i++)await new Promise(r=>setImmediate(r));
+ assert.equal(nodes.socialRow.hidden,false);assert.equal(nodes.socialLatest.textContent,'Tromsø · 8 min geleden');assert.equal(nodes.score.textContent,'–');
+ assert.equal(nodes.socialReports.children.length,1);
+ nodes.place.value='8';nodes.place.events.change();assert.equal(nodes.socialRow.hidden,true);
 });

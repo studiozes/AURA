@@ -1,4 +1,4 @@
-# AURA v7.1
+# AURA v7.2
 
 Zelfstandige noorderlichtmonitor voor Noord-Europa, passend bij NORD. Statische PWA, zonder account, framework, API-sleutel of eigen backend. Open https://aura.studiozes.nl (mits DNS en HTTPS gereed) op iPhone/Safari en voeg toe aan beginscherm.
 
@@ -35,3 +35,11 @@ Historische toetsing: onderliggende literatuur [Van de Kamp e.a. 2026](https://d
 ## Testen en gebruik
 
 Geen buildstap. Test: `node --test core.test.js ui.test.js`. Lokaal serveren met `python3 -m http.server 8000`. Productie vereist HTTPS voor GPS en service worker. Live API's kunnen onbereikbaar zijn of browser-CORS beperken; bronstatus toont de gebruikte meet- en ophaaltijden. Geen permanente GPS-tracking. Vermijd onveilige stops of verplaatsingen uitsluitend op basis van AURA. Kijk altijd zelf naar de hemel.
+
+### v7.2 · openbare fotomeldingen
+
+GitHub Actions controleert elke 15 minuten (en bij de eerste publicatie) twee openbare Mastodon-hashtagfeeds en de Flickr-fotofeed. De scan verwerkt uitsluitend recente fotomeldingen met een auroraterm en een herkenbare reisplaats; foto's, profielen en berichtteksten worden niet opgeslagen. Flickr vereist bovendien een opgegeven opnametijd binnen 90 minuten. Herkenbare oude foto's, voorspellingen en bots worden uitgesloten. De aparte, automatisch bijgewerkte branch `aura-social-cache` bevat enkel `social.json`: link, genoemde reisplaats, bron, publicatietijd en scanstatus. De foto en plaats zijn niet onafhankelijk geverifieerd. Geen signalen betekent geen passende meldingen in de beperkte openbare bronnen, niet geen aurora.
+
+AURA haalt bij goede verbinding alleen dat compacte bestand op en vergelijkt lokaal met de gekozen GPS- of reisplaats (max. 125 km). Geen live socialmedia-aanroepen vanuit de app, geen automatische beeld-downloads of GPS-overdracht. Alleen bij een scan jonger dan 40 minuten en een melding jonger dan 90 minuten toont de hoofdpagina een melding. Bij offline gebruik of een bronstoring blijven voorspellingen intact; social media tellen nooit mee in de kijkindex. GitHub-cronruns kunnen vertraagd worden en na 60 dagen inactiviteit uitvallen. De handmatige workflow kan in GitHub onder Actions worden gestart; de openbare app kan dit niet veilig triggeren zonder schrijftoken.
+
+X heeft een locatiegerichte zoeklink in de verdieping, geen automatische scan. Een automatische X-scan vereist betaalde officiële API-toegang. Voor Instagram/Facebook zijn goedgekeurde Meta-apprechten en tokens nodig; er wordt niet om login- of API-beperkingen heen gescrapet. Bronnen: https://docs.joinmastodon.org/methods/timelines/ · https://www.flickr.com/services/feeds/docs/photos_public/ · https://docs.x.com/x-api/getting-started/pricing.
