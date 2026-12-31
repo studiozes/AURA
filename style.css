@@ -57,11 +57,11 @@ a:hover { text-decoration: underline }
 .locationButton { background: transparent; border-color: var(--hair); color: var(--accent); flex-shrink: 0; white-space: nowrap }
 .panel { background: var(--panel); border: 1px solid var(--hair); border-radius: 22px; box-shadow: var(--shadow) }
 .briefing { overflow: hidden }
-.hero { padding: 24px 23px 22px }
+.hero { padding: 22px 23px 20px }
 .eyebrow,.sectionLabel h3,.where h3 { font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 0 }
-.hero h2 { font-size: clamp(29px,7vw,35px); letter-spacing: -1.1px; font-weight: 650; line-height: 1.13; margin-top: 6px; overflow-wrap: anywhere }
-.hero p:not(.eyebrow) { font-size: 15px; color: var(--muted); line-height: 1.45; margin-top: 8px; max-width: 40ch }
-.hero p:empty,.briefRow p:empty,.watch p:empty,.fine:empty,.alternate:empty { display: none }
+.hero h2 { font-size: clamp(30px,8vw,36px); letter-spacing: -1.1px; font-weight: 650; line-height: 1.13; margin-top: 6px; overflow-wrap: anywhere }
+.hero p:not(.eyebrow) { font-size: 15px; color: var(--muted); line-height: 1.45; margin-top: 8px; max-width: 42ch }
+.hero p:empty,.briefRow p:empty,.fine:empty,.alternate:empty { display: none }
 .hero[data-action=now] { background: color-mix(in srgb,var(--green) 6%,var(--panel)) }
 .hero[data-action=now] h2 { color: var(--accent) }
 .scoreWrap { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px; font-size: 12px; color: var(--muted); margin-top: 12px }
@@ -71,7 +71,7 @@ a:hover { text-decoration: underline }
 .briefRow { border-top: 1px solid var(--hair); padding: 17px 23px 19px }
 .sectionLabel { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; flex-wrap: wrap }
 .small,.label { font-size: 12px; color: var(--muted) }
-.night>strong { display: block; font-size: clamp(24px,6.2vw,29px); line-height: 1.18; letter-spacing: -.7px; font-weight: 650; margin: 8px 0 4px; overflow-wrap: anywhere }
+.night>strong { display: block; font-size: clamp(23px,6.2vw,28px); line-height: 1.18; letter-spacing: -.7px; font-weight: 650; margin: 8px 0 4px; overflow-wrap: anywhere }
 .briefRow p { font-size: 13px; line-height: 1.42; color: var(--muted); margin-top: 3px }
 .where { display: grid; grid-template-columns: 61px minmax(0,1fr); align-items: baseline; gap: 8px; padding-top: 15px; padding-bottom: 17px }
 .where strong { font-size: 16px; font-weight: 600; letter-spacing: -.15px; line-height: 1.3 }
@@ -81,7 +81,7 @@ details>summary { cursor: pointer; min-height: 44px; display: flex; justify-cont
 details>summary::-webkit-details-marker { display: none }
 details>summary::after { content: ''; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-right: 4px; margin-top: -4px; flex-shrink: 0 }
 details[open]>summary::after { transform: rotate(225deg); margin-top: 4px }
-.depth>summary { min-height: 50px; font-size: 15px; font-weight: 600 }
+.depth>summary { min-height: 48px; font-size: 14px; font-weight: 550 }
 .depthContent { border-top: 1px solid var(--hair); padding-bottom: 8px }
 .depthContent>details+details { border-top: 1px solid var(--hair) }
 .depthContent>details>summary { min-height: 48px; font-weight: 550 }
@@ -136,17 +136,9 @@ details[open]>summary::after { transform: rotate(225deg); margin-top: 4px }
 .dataRow span,.sourceRow span,.nearPlace span { min-width: 0 }
 .nearPlace { width: 100%; border: 0; border-bottom: 1px solid var(--hair); background: transparent; text-align: left; min-height: 44px }
 .links a { padding: 9px 0; border-bottom: 1px solid var(--hair); font-size: 13px }
-.offlineActions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px }
-.saveData { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; margin-top: 7px }
-.saveData input { accent-color: var(--accent); width: 18px; height: 18px }
 #observe { display: block; width: 100%; margin: 7px 0 11px; background: var(--shade); border: 1px solid var(--hair); border-radius: 10px; min-height: 44px; padding: 8px 10px }
 label[for=observe] { display: block; margin-top: 12px; font-size: 12px; color: var(--muted) }
-#exportObs,#loadEnsemble,#compare { margin-top: 9px }
-.watch { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 0 12px; margin-bottom: 12px; border-bottom: 1px solid var(--hair)!important }
-.watch h2 { margin: 0 0 4px }
-.watch .fine { margin: 4px 0 0 }
-.watch .secondary { flex-shrink: 0; max-width: 130px; white-space: normal; color: var(--accent) }
-.watch button[aria-pressed=true] { border-color: var(--accent) }
+#exportObs { margin-top: 9px }
 footer { text-align: center; color: var(--muted); font-size: 11px; padding: 16px 0 max(24px,env(safe-area-inset-bottom)) }
 footer span { padding: 0 5px }
 @media (min-width: 600px) {

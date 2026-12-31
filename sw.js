@@ -1,13 +1,19 @@
-const CACHE='aura-shell-v6';
-const SHELL=['./','./index.html','./style.css?v=6','./core.js?v=6','./app.js?v=6','./icon.svg','./manifest.json'];
+const CACHE='aura-shell-v7';
+const SHELL=['./','./index.html','./style.css?v=7','./core.js?v=7','./route.js?v=7','./app.js?v=7','./icon.svg','./manifest.json'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('aura-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
  if(e.request.method!=='GET'||new URL(e.request.url).origin!==self.location.origin)return;
  e.respondWith(caches.open(CACHE).then(async c=>{
-  if(e.request.mode==='navigate')return await c.match('./index.html')||fetch(e.request);
+  if(e.request.mode==='navigate'){
+   // Prefer the live shell when reachable; keep startup fast and usable on weak or absent connections.
+   const cached=await c.match('./index.html');
+   if(cached&&self.navigator.onLine===false)return cached;
+   const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),1800);
+   try{const res=await fetch(e.request,{signal:ctrl.signal,cache:'no-cache'});if(res.ok||!cached)return res;return cached;}
+   catch(err){if(cached)return cached;throw err;}
+   finally{clearTimeout(timer);}
+  }
   return await c.match(e.request)||fetch(e.request);
  }));
 });
-
-self.addEventListener('notificationclick',e=>{e.notification.close();e.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{const target=list.find(c=>c.url.startsWith(self.registration.scope));return target?target.focus():self.clients.openWindow(self.registration.scope);}));});
