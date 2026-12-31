@@ -1,4 +1,4 @@
-const test=require('node:test'),assert=require('node:assert/strict'),S=require('./social-v7.2.js'),C=require('./core-v7.1.js');
+const test=require('node:test'),assert=require('node:assert/strict'),S=require('./social-v8.js'),C=require('./core-v7.1.js');
 const now=Date.parse('2027-01-21T20:00:00Z'),T={name:'Tromsø',lat:69.65,lon:18.96},A={name:'Alta',lat:69.97,lon:23.27},P=[T,A];
 const raw=(patch={})=>({url:'https://mastodon.social/@example/123',created_at:new Date(now-8*S.M).toISOString(),visibility:'public',content:'<p>Aurora in Tromsø tonight!</p>',media_attachments:[{type:'image'}],...patch});
 const spot=(items,loc=T,t=now)=>S.relevant(S.posts(items,t),loc,P,C.dist,t);
@@ -31,8 +31,8 @@ test('dedupe and time expiry after valid fetch',()=>{
  assert.equal(S.relevant(p,T,P,C.dist,now+90*S.M).length,0);
 });
 test('public feed URLs are fixed hashtags only; X link uses selected place and photo filter',()=>{
- assert.equal(S.urls().length,2);
- for(const u of S.urls()){let p=new URL(u);assert.equal(p.hostname,'mastodon.social');assert.equal(p.searchParams.get('only_media'),'true');assert.equal(p.searchParams.getAll('any[]').length,3);}
+ assert.equal(S.urls().length,6);
+ for(const u of S.urls()){let p=new URL(u);assert.equal(p.hostname,'mastodon.social');assert.equal(p.searchParams.get('only_media'),'true');assert.ok(p.searchParams.getAll('any[]').length>=3);}
  const q=new URL(S.xSearch(T,P,C.dist)).searchParams.get('q');assert.match(q,/Tromsø/);assert.match(q,/has:images/);assert.match(q,/#northernlights/);
  assert.equal(S.xSearch({name:'Mijn locatie',lat:0,lon:0},P,C.dist),null);
 });
@@ -48,4 +48,18 @@ test('published snapshot includes only matched coarse place, links, source and t
  const clean=S.readSnapshot(snapshot,now);assert.equal(S.relevant(clean.reports,T,P,C.dist,now).length,1);
  assert.throws(()=>S.readSnapshot({version:1,reports:[]},now));
  assert.equal(S.readSnapshot({...snapshot,reports:[{...snapshot.reports[0],url:'javascript:alert(1)'}]},now).reports.length,0);
+});
+test('regional terms work without pretending to know distance; distant exact location overrides broad region',()=>{
+ const regional=S.publish(S.posts([raw({content:'Aurora over Lofoten tonight'})],now),P,now,{Mastodon:'ok',Flickr:'ok'});
+ assert.equal(regional.reports[0].places.length,0);assert.deepEqual(regional.reports[0].regions,['Lofoten']);
+ const L={name:'Reine',lat:67.932,lon:13.089};
+ const r=S.relevant(S.readSnapshot(regional,now).reports,L,P,C.dist,now)[0];assert.equal(r.regional,true);assert.equal(r.km,null);
+ assert.equal(S.relevant(S.readSnapshot(regional,now).reports,T,P,C.dist,now).length,0);
+ const distant=S.publish(S.posts([raw({content:'Aurora Kiruna tonight, Lofoten trip next week'})],now),P,now,{Mastodon:'ok',Flickr:'ok'});
+ assert.equal(S.relevant(S.readSnapshot(distant,now).reports,L,P,C.dist,now).length,0);
+});
+test('recognizes independent regional spotting locations not on the route',()=>{
+ const reports=S.publish(S.posts([raw({content:'Aurora in Kilpisjärvi, Lapland'})],now),P,now,{Mastodon:'ok',Flickr:'ok'});
+ const r=S.relevant(S.readSnapshot(reports,now).reports,{name:'Mijn locatie',lat:69.05,lon:20.78},P,C.dist,now);
+ assert.equal(r[0].place,'Kilpisjärvi');assert.equal(r[0].regional,false);
 });

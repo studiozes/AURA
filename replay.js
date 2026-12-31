@@ -4,9 +4,9 @@
  *    oval:<summary from C.oval>,weather:{issued:ISO time,cloud,vis,precip},observed:"eye"|"none"|"camera"|"obscured"}
  * Input is explicitly supplied by the researcher. No scraping, no synthetic success claims. */
 'use strict';
-const fs=require('node:fs'),C=require('./core.js');
+const fs=require('node:fs'),C=require('./core.js'),E=require('./evidence-v8.js');
 function replay(cases){
- const result={total:0,excluded:0,v3:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v4:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0}};
+ const result={total:0,excluded:0,v3:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v4:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},v8:{hit:0,miss:0,unseenWithAdvice:0,quiet:0,unknown:0},evidenceCases:0};
  const add=(out,alert,known,actual)=>{
   if(!known&&!alert){out.unknown++;return;}
   if(actual==='eye')out[alert?'hit':'miss']++;else out[alert?'unseenWithAdvice':'quiet']++;
@@ -29,6 +29,17 @@ function replay(cases){
   const alert3=a3.title==='Ga nu kijken'||a3.title==='Kijk regelmatig';
   const alert4=C.watchSignal(a4,network,view,null,null,t).tier>=1||a4.title==='Kijk regelmatig';
   add(result.v3,alert3,a3.score!==null,actual);add(result.v4,alert4,a4.score!==null,actual);
+  // Only observations already published at the decision time. No lookup of later camera alerts.
+  const snapshot=c.snapshot,issued=C.time(snapshot?.scannedAt);
+  const input=issued!==null&&issued<=t&&t-issued<=40*C.M?snapshot.evidence:null;
+  const m=E.read(input,t);
+  m.metar=m.metar.filter(x=>x.t<=t);m.radar=m.radar.filter(x=>x.t<=t);
+  if(m.camera&&(m.camera.t>t||m.camera.alert>t))m.camera=null;
+  const local=E.local(m,loc,t,C),advice=E.advice(a4,view,local);
+  if(local.optical||local.airport||local.radar)result.evidenceCases++;
+  // Immediate action versus conditional or unknown. A notification of clouds is not a detection.
+  const alert8=advice?['Ga nu kijken','Kijk even buiten','Controleer de hemel'].includes(advice.title):alert4;
+  add(result.v8,alert8,a4.score!==null||!!local.optical,actual);
  }
  return result;
 }
